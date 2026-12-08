@@ -1,0 +1,133 @@
+# Production stack: PostgreSQL + FastAPI backend serving the built SPA.
+#
+#   copy academic_backend\.env.production.example academic_backend\.env
+#   docker compose up -d db redis
+#   docker compose --profile tools run --rm migrate    # alembic upgrade head
+#   docker compose up -d backend worker                # http://localhost:8000
+#
+# The image builds the frontend (stage 1) and serves it from FastAPI, so no
+# extra web server is required. `worker` runs Celery against Redis so queued
+# paper processing survives an API restart.
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: academic_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-platform}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-CHANGE_ME}
+      POSTGRES_DB: ${POSTGRES_DB:-academic_platform}
+      # Deterministic collation for Arabic content
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C.UTF-8"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-platform} -d ${POSTGRES_DB:-academic_platform}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    # Not published to the host: only the backend needs DB access.
+    expose:
+      - "5432"
+
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["alembic", "upgrade", "head"]
+    env_file:
+      - ./academic_backend/.env
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql://platform:CHANGE_ME@db:5432/academic_platform}
+    depends_on:
+      db:
+        condition: service_healthy
+    profiles: ["tools"]
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: academic_backend
+    restart: unless-stopped
+    env_file:
+      - ./academic_backend/.env
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql://platform:CHANGE_ME@db:5432/academic_platform}
+      RUN_MIGRATIONS_ON_STARTUP: "False"
+      FRONTEND_DIST_DIR: /app/frontend_dist
+      UPLOAD_DIR: /data/uploads
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+    volumes:
+      - uploads:/data/uploads
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # Long-running background jobs (paper processing) with retries and durability.
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: academic_worker
+    restart: unless-stopped
+    command: ["celery", "-A", "app.core.celery_app", "worker", "--loglevel=info", "--concurrency=2"]
+    env_file:
+      - ./academic_backend/.env
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql://platform:CHANGE_ME@db:5432/academic_platform}
+      RUN_MIGRATIONS_ON_STARTUP: "False"
+      UPLOAD_DIR: /data/uploads
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+    volumes:
+      # The worker reads the same uploaded files the API writes.
+      - uploads:/data/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    # Scale with: docker compose up -d --scale worker=3
+
+  # Handwritten answer grading (grader_service/). Only the backend talks to it.
+  #   copy grader_service\.env.example grader_service\.env   (ANTHROPIC_API_KEY, keys below)
+  # SERVICE_API_KEY / WEBHOOK_SECRET must equal GRADER_API_KEY / GRADER_WEBHOOK_SECRET of the backend.
+  grader:
+    build:
+      context: ./grader_service
+    container_name: academic_grader
+    restart: unless-stopped
+    env_file:
+      - ./grader_service/.env
+    environment:
+      DB_PATH: /data/jobs.db
+      ALLOWED_CALLBACK_HOSTS: backend
+    volumes:
+      - grader_jobs:/data
+    expose:
+      - "8000"
+
+  redis:
+    image: redis:7-alpine
+    container_name: academic_redis
+    restart: unless-stopped
+    command: ["redis-server", "--save", "900", "1", "--appendonly", "no"]
+    expose:
+      - "6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:
+  uploads:
+  grader_jobs:

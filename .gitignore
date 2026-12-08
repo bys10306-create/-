@@ -1,0 +1,38 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.env
+.env.production
+.pytest_cache/
+.mypy_cache/
+
+# Database
+*.db
+*.sqlite3
+
+# Uploads / generated media
+uploads/
+academic_backend/uploads/
+!academic_backend/uploads/.gitkeep
+
+# Node / frontend
+node_modules/
+academic_frontend/dist/
+academic_frontend/.vite/
+npm-debug.log*
+
+# Offline AI runtime: model weights and llama.cpp binaries (GitHub rejects files > 100 MB).
+# Only the launchers, the HTML app and the README are versioned.
+ai_offline/*.gguf
+ai_offline/*.dll
+ai_offline/*.exe
+ai_offline/*.ico
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

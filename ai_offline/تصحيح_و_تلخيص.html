@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>تطبيق الإدارة — التصحيح والتلخيص بالذكاء</title>
+<style>
+  :root {
+    --primary: #0284c7;
+    --primary-dark: #0369a1;
+    --primary-light: #38bdf8;
+    --sky-50: #f0f9ff;
+    --sky-100: #e0f2fe;
+    --sky-200: #bae6fd;
+    --success: #16a34a;
+    --danger: #dc2626;
+    --warning: #d97706;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Segoe UI', Tahoma, Arial, sans-serif; background: #f9fafb; color: #1f2937; line-height: 1.7; min-height: 100vh; }
+  a { text-decoration: none; color: inherit; }
+  button { cursor: pointer; font-family: inherit; }
+  input, textarea, select { font-family: inherit; font-size: 14px; }
+
+  nav { background: #ffffff; box-shadow: 0 1px 3px rgba(0,0,0,.1); position: sticky; top: 0; z-index: 50; }
+  .nav-inner { max-width: 1200px; margin: 0 auto; padding: 0 16px; display: flex; align-items: center; justify-content: space-between; height: 64px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 20px; color: #1f2937; }
+  .brand-icon { width: 40px; height: 40px; border-radius: 12px; background: var(--primary); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 22px; }
+  .nav-links { display: flex; align-items: center; gap: 10px; }
+  .nav-links a { color: #374151; font-size: 15px; font-weight: 500; transition: color .2s; padding: 6px 10px; border-radius: 8px; }
+  .nav-links a:hover { color: var(--primary); background: var(--sky-50); }
+  .nav-links a.active { color: var(--primary); background: var(--sky-100); font-weight: 700; }
+  .badge { display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px; border-radius: 20px; font-size: 12px; font-weight: 600; }
+  .badge-success { background: #dcfce7; color: #166534; }
+  .badge-warning { background: #fef3c7; color: #92400e; }
+  .badge-info { background: var(--sky-100); color: var(--primary-dark); }
+  .badge-danger { background: #fee2e2; color: #991b1b; }
+
+  .btn { display: inline-flex; align-items: center; gap: 6px; padding: 9px 18px; border-radius: 10px; border: 1px solid transparent; font-size: 14px; font-weight: 600; transition: all .2s; background: #fff; }
+  .btn-primary { background: var(--primary); color: #fff; }
+  .btn-primary:hover { background: var(--primary-dark); }
+  .btn-secondary { background: var(--sky-100); color: var(--primary-dark); }
+  .btn-secondary:hover { background: var(--sky-200); }
+  .btn-outline { border: 1px solid var(--primary); color: var(--primary); background: #fff; }
+  .btn-outline:hover { background: var(--sky-50); }
+  .btn-sm { padding: 6px 12px; font-size: 13px; }
+  .btn:disabled { opacity: .55; cursor: not-allowed; }
+
+  main { max-width: 1200px; margin: 0 auto; padding: 24px 16px 60px; }
+  .page-title { font-size: 24px; font-weight: 800; color: #111827; }
+  .page-sub { color: #6b7280; font-size: 14px; margin: 6px 0 20px; }
+
+  .card { background: #fff; border: 1px solid #e5e7eb; border-radius: 14px; overflow: hidden; }
+  .card-body { padding: 18px; }
+  .card-elevated { box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+
+  .kpi-box { display: flex; align-items: flex-start; gap: 12px; background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 14px 16px; margin-bottom: 16px; }
+  .kpi-box .ic { font-size: 22px; }
+  .kpi-box b { color: #111827; }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(300px,1fr)); gap: 16px; margin-top: 16px; }
+  .meta-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(110px,1fr)); gap: 8px; font-size: 12px; color: #6b7280; margin-top: 10px; }
+  .meta-grid .k { display: block; color: #9ca3af; font-size: 11px; }
+
+  .content-card { background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 18px; margin-top: 16px; }
+  .prose { color: #374151; font-size: 15px; }
+  .key-points { margin-top: 16px; }
+  .kp { display: flex; align-items: flex-start; gap: 8px; padding: 8px 0; border-bottom: 1px solid #f9fafb; font-size: 14px; }
+  .kp-num { width: 22px; height: 22px; border-radius: 6px; background: var(--sky-100); color: var(--primary-dark); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; flex-shrink: 0; }
+
+  .auth-wrap { display: flex; align-items: center; justify-content: center; min-height: 70vh; }
+  .auth-card { background: #fff; border: 1px solid #e5e7eb; border-radius: 16px; padding: 30px; width: 100%; max-width: 380px; box-shadow: 0 4px 16px rgba(0,0,0,.06); }
+  .auth-card h2 { text-align: center; margin-bottom: 18px; }
+  .field { margin-bottom: 14px; }
+  .field label { display: block; font-size: 13px; font-weight: 600; color: #374151; margin-bottom: 5px; }
+  .field input { width: 100%; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 10px; outline: none; }
+  .field input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--sky-100); }
+  .hint { font-size: 12px; color: #9ca3af; text-align: center; margin-top: 10px; }
+
+  .toolbar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 16px; }
+  .empty { text-align: center; color: #9ca3af; padding: 40px 20px; }
+  .empty .big { font-size: 44px; margin-bottom: 10px; }
+
+  .list-row { display: flex; align-items: center; gap: 12px; padding: 12px 16px; }
+  .list-row + .list-row { border-top: 1px solid #f9fafb; }
+
+  .attempt { border: 1px solid #e5e7eb; border-radius: 12px; margin-bottom: 14px; overflow: hidden; background: #fff; }
+  .attempt-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 16px; background: #f8fafc; cursor: pointer; flex-wrap: wrap; }
+  .attempt-body { padding: 16px; border-top: 1px solid #f3f4f6; display: none; }
+  .attempt.open .attempt-body { display: block; }
+  .qa { margin-bottom: 14px; padding: 12px; background: #f9fafb; border-radius: 10px; }
+  .qa .q { font-weight: 700; color: #111827; margin-bottom: 6px; font-size: 14px; }
+  .qa .student-a { font-size: 14px; color: #374151; margin-bottom: 6px; }
+  .fb-box { font-size: 13px; padding: 8px 12px; border-radius: 8px; margin-top: 6px; }
+  .fb-ok { background: #f0fdf4; color: #166534; border: 1px solid #bbf7d0; }
+  .fb-bad { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
+  .loading { color: var(--primary); font-size: 13px; }
+
+  footer { border-top: 1px solid #e5e7eb; padding: 20px; text-align: center; color: #9ca3af; font-size: 13px; background: #fff; }
+  .ai-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 20px; }
+  .ai-on { background: #dcfce7; color: #166534; }
+  .ai-off { background: #f3f4f6; color: #6b7280; }
+  .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(80px); background: #111827; color: #fff; padding: 12px 22px; border-radius: 12px; font-size: 14px; opacity: 0; transition: all .3s; z-index: 999; max-width: 90%; text-align: center; }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="nav-inner">
+    <div class="brand"><div class="brand-icon">🧑‍💼</div><span>تطبيق الإدارة — تصحيح وتلخيص</span></div>
+    <div class="nav-links">
+      <a href="#/import">📥 الاستيراد</a>
+      <a href="#/attempts">📝 المحاولات</a>
+      <a href="#/papers">📚 الملازم</a>
+      <span id="ai-chip" class="ai-chip ai-off">🤖 الذكاء المحلي: جاري الفحص...</span>
+      <button class="btn btn-outline btn-sm" onclick="doLogout()">خروج</button>
+    </div>
+  </div>
+</nav>
+
+<main id="app"></main>
+<footer>
+  <div>تطبيق الإدارة — التصحيح المتقدم والتلخيص بالذكاء الاصطناعي المحلي (للمشرفين فقط)</div>
+  <div style="margin-top:4px;">شغّل «تشغيل_الذكاء_المحلي.bat» أولاً ثم استورد بيانات الطلاب المصدرة من المنصة.</div>
+</footer>
+
+<div class="toast" id="toast"></div>
+<script>
+/* ===== الذكاء الاصطناعي المحلي ===== */
+const AI_URL = 'http://127.0.0.1:8080';
+let aiOnline = false;
+
+function aiChat(messages, maxTokens) {
+  return fetch(AI_URL + '/v1/chat/completions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: 'qwen2.5', messages: messages, max_tokens: maxTokens || 200, temperature: 0.2 })
+  }).then(function(r){ return r.json(); })
+    .then(function(d){ return d.choices && d.choices[0] && d.choices[0].message ? (d.choices[0].message.content || '') : ''; });
+}
+
+function updateAIStatus() {
+  var chip = document.getElementById('ai-chip');
+  if (chip) {
+    chip.textContent = aiOnline ? '🤖 الذكاء المحلي: متصل' : '🤖 الذكاء المحلي: غير متصل';
+    chip.className = 'ai-chip ' + (aiOnline ? 'ai-on' : 'ai-off');
+  }
+}
+
+function checkAI() {
+  return fetch(AI_URL + '/health', { mode: 'cors' })
+    .then(function(r){ aiOnline = r.ok; })
+    .catch(function(){ aiOnline = false; })
+    .then(updateAIStatus);
+}
+
+function aiGradeShort(q, student) {
+  var sys = 'أنت معلم يقيم إجابة طالب على سؤال. قيّم الإجابة مقارنةً بالإجابة النموذجية والكلمات المفتاحية. أجب بصيغة JSON فقط بالشكل: {"score": عدد صحيح من 0 إلى 100, "correct": true أو false, "feedback": "تعليق مختصر بالعربية"}';
+  var user = 'السؤال: ' + q.question + '\nالإجابة النموذجية: ' + (q.answer || '') + '\nالكلمات المفتاحية: ' + (q.keywords || []).join('، ') + '\nإجابة الطالب: ' + student;
+  return aiChat([{ role: 'system', content: sys }, { role: 'user', content: user }], 180)
+    .then(function(text){
+      var m = text.match(/\{[\s\S]*\}/);
+      if (!m) throw new Error('AI JSON parse failed');
+      var obj = JSON.parse(m[0]);
+      var score = parseInt(obj.score, 10);
+      if (isNaN(score)) throw new Error('AI score parse failed');
+      var correct = obj.correct === true || obj.correct === 'true' || score >= 50;
+      return { score: score, correct: correct, feedback: obj.feedback || '' };
+    });
+}
+
+/* ===== التطبيق ===== */
+const app = document.getElementById('app');
+const toast = document.getElementById('toast');
+
+let data = null; /* { exported_at, user, papers[], attempts[] } */
+
+const ADMIN_KEY = 'admin_authed';
+const ADMIN_PASS_KEY = 'admin_pass';
+
+function showToast(msg) {
+  toast.textContent = msg;
+  toast.classList.add('show');
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(function(){ toast.classList.remove('show'); }, 2600);
+}
+
+function esc(s) {
+  if (s === null || s === undefined) return '';
+  return String(s).replace(/[&<>"']/g, function(c){
+    return { '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c];
+  });
+}
+
+function isAuthed() {
+  return localStorage.getItem(ADMIN_KEY) === '1';
+}
+
+function doLogout() {
+  localStorage.removeItem(ADMIN_KEY);
+  navigate('login');
+}
+
+/* ===== الدخول ===== */
+function renderLogin() {
+  app.innerHTML =
+    '<div class="auth-wrap"><div class="auth-card">' +
+      '<h2>دخول المشرف</h2>' +
+      '<div class="field"><label>كلمة مرور المشرف</label><input id="admin-pass" type="password" placeholder="أدخل كلمة المرور" onkeydown="if(event.key===\'Enter\')doLogin()"></div>' +
+      '<button class="btn btn-primary" style="width:100%;justify-content:center;margin-top:6px;" onclick="doLogin()">دخول</button>' +
+      '<div class="hint">كلمة المرور الافتراضية: <b>admin123</b> — يمكن تغييرها من إعدادات التطبيق.</div>' +
+    '</div></div>';
+}
+
+function doLogin() {
+  var input = document.getElementById('admin-pass');
+  var pass = input ? input.value : '';
+  var stored = localStorage.getItem(ADMIN_PASS_KEY) || 'admin123';
+  if (pass === stored) {
+    localStorage.setItem(ADMIN_KEY, '1');
+    showToast('مرحباً بك أيها المشرف');
+    navigate('import');
+  } else {
+    showToast('كلمة المرور غير صحيحة');
+  }
+}
+
+/* ===== الاستيراد ===== */
+function renderImport() {
+  app.innerHTML =
+    '<h1 class="page-title">استيراد بيانات الطلاب</h1>' +
+    '<p class="page-sub">استورد ملف JSON المُصدَّر من المنصة الأكاديمية (زر «تصدير بيانات للمشرف» في صفحة التقارير).</p>' +
+    '<div class="kpi-box"><span class="ic">📥</span><div><b>ملف البيانات</b><br>' +
+      '<input type="file" id="import-file" accept=".json,application/json" style="margin-top:8px;" onchange="doImport(this)">' +
+      '<div style="font-size:12px;margin-top:8px;color:#6b7280;">يتضمن الملازم والمحاولات وإجابات الطلاب.</div>' +
+    '</div></div>' +
+    (data ? '<div class="kpi-box" style="border-color:var(--success);"><span class="ic">✅</span><div><b>بيانات مُحمّلة:</b> ' +
+      esc(data.user ? (data.user.full_name || data.user.username) : 'غير معروف') + ' — ' +
+      (data.papers ? data.papers.length : 0) + ' ملزمة · ' +
+      (data.attempts ? data.attempts.length : 0) + ' محاولة' +
+    '</div></div>' : '') +
+    '<div class="kpi-box"><span class="ic">🔑</span><div><b>تغيير كلمة المرور</b><br>' +
+      '<input type="password" id="new-pass" placeholder="كلمة مرور جديدة" style="margin-top:8px;padding:8px 10px;border:1px solid #d1d5db;border-radius:8px;"> ' +
+      '<button class="btn btn-secondary btn-sm" style="margin-top:8px;" onclick="changePass()">حفظ</button>' +
+    '</div></div>';
+}
+
+function changePass() {
+  var v = document.getElementById('new-pass').value;
+  if (!v || v.length < 4) { showToast('كلمة المرور يجب أن تكون 4 أحرف على الأقل'); return; }
+  localStorage.setItem(ADMIN_PASS_KEY, v);
+  showToast('تم تغيير كلمة المرور');
+}
+
+function doImport(input) {
+  var file = input.files && input.files[0];
+  if (!file) return;
+  var reader = new FileReader();
+  reader.onload = function(ev) {
+    try {
+      var obj = JSON.parse(ev.target.result);
+      if (!obj || !Array.isArray(obj.attempts)) throw new Error('صيغة غير صحيحة');
+      data = obj;
+      showToast('تم الاستيراد بنجاح: ' + (obj.attempts ? obj.attempts.length : 0) + ' محاولة');
+      renderImport();
+    } catch(e) {
+      showToast('ملف غير صالح — يرجى تصدير البيانات من المنصة أولاً');
+    }
+  };
+  reader.readAsText(file, 'utf-8');
+}
+
+/* ===== المحاولات ===== */
+function getPapers() {
+  return (data && data.papers) || [];
+}
+
+function findPaper(pid) {
+  return getPapers().find(function(p){ return p.id === pid; }) || null;
+}
+
+function renderAttempts() {
+  if (!data || !data.attempts || !data.attempts.length) {
+    app.innerHTML = '<h1 class="page-title">المحاولات</h1><div class="empty"><div class="big">📝</div>لا توجد بيانات — استورد ملف البيانات أولاً.</div>';
+    return;
+  }
+  var attempts = data.attempts.slice().reverse();
+  app.innerHTML =
+    '<h1 class="page-title">محاولات الطلاب</h1>' +
+    '<p class="page-sub">اضغط على أي محاولة لعرض الإجابات، ثم صحّح الأسئلة المقالية بالذكاء المحلي.</p>' +
+    '<div class="toolbar">' +
+      '<button class="btn btn-primary btn-sm" onclick="gradeAllShort()">🤖 تصحيح جميع الأسئلة المقالية</button> ' +
+      '<span class="badge badge-info">' + attempts.length + ' محاولة</span>' +
+      (aiOnline ? '<span class="badge badge-success">الذكاء متصل</span>' : '<span class="badge badge-warning">الذكاء غير متصل — سيُستخدم التصحيح المحلي فقط</span>') +
+    '</div>' +
+    attempts.map(function(a, idx){
+      var p = findPaper(a.paper_id);
+      var qs = (p && p.contents && p.contents.quiz && p.contents.quiz.questions) || [];
+      var hasShort = qs.some(function(q){ return q.type === 'short'; });
+      return '<div class="attempt" id="attempt-' + idx + '" data-idx="' + idx + '">' +
+        '<div class="attempt-head" onclick="toggleAttempt(' + idx + ')">' +
+          '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">' +
+            '<span class="badge ' + (a.passed ? 'badge-success' : 'badge-warning') + '">' + (a.passed ? 'ناجح' : 'راسب') + '</span>' +
+            '<b>' + esc(a.title || ('ملزمة ' + a.paper_id)) + '</b>' +
+            (a.username ? '<span class="badge badge-info">' + esc(a.username) + '</span>' : '') +
+          '</div>' +
+          '<div style="display:flex;align-items:center;gap:10px;">' +
+            '<span style="font-weight:700;color:' + (a.passed ? 'var(--success)' : 'var(--warning)') + ';">' + a.percent + '%</span>' +
+            '<span style="font-size:12px;color:#6b7280;">' + formatDate(a.date) + '</span>' +
+            '<span style="color:#9ca3af;font-size:13px;">▼</span>' +
+          '</div>' +
+        '</div>' +
+        '<div class="attempt-body">' +
+          (qs.length ? renderAttemptQA(idx, a, qs) : '<div class="empty">لا توجد أسئلة لهذه الملزمة</div>') +
+        '</div>' +
+      '</div>';
+    }).join('');
+}
+
+function renderAttemptQA(idx, a, qs) {
+  var answers = a.answers || [];
+  var html = '';
+  qs.forEach(function(q, i){
+    var student = answers[i];
+    var disp = student === null || student === undefined ? '(لم يُجب)' : String(student);
+    if (q.type === 'short') {
+      html += '<div class="qa"><div class="q">س' + (i+1) + '. ' + esc(q.question) + '</div>' +
+        '<div class="student-a"><b>إجابة الطالب:</b> ' + esc(disp) + '</div>' +
+        '<div style="font-size:12px;color:#6b7280;margin-bottom:6px;">النموذجية: ' + esc(q.answer || '—') + '</div>' +
+        '<div id="fb-s-' + idx + '-' + i + '"></div>' +
+        '<button class="btn btn-secondary btn-sm" id="btn-g-' + idx + '-' + i + '" onclick="gradeOne(' + idx + ',' + i + ')">🤖 تصحيح بالذكاء</button>' +
+      '</div>';
+    } else {
+      var correct = String(student) === String(q.answer);
+      html += '<div class="qa"><div class="q">س' + (i+1) + '. ' + esc(q.question) + '</div>' +
+        '<div class="student-a"><b>الإجابة:</b> ' + esc(disp) + '</div>' +
+        '<div><span class="badge ' + (correct ? 'badge-success' : 'badge-danger') + '">' + (correct ? '✓ صحيحة' : '✗ خاطئة — الصحيحة: ' + esc(q.answer)) + '</span></div>' +
+      '</div>';
+    }
+  });
+  return html;
+}
+
+function toggleAttempt(idx) {
+  document.getElementById('attempt-' + idx).classList.toggle('open');
+}
+
+function gradeOne(idx, qi) {
+  var a = data.attempts[idx];
+  var p = findPaper(a.paper_id);
+  var qs = p && p.contents.quiz.questions;
+  if (!qs) return;
+  var q = qs[qi];
+  var student = (a.answers || [])[qi];
+  if (student === null || student === undefined || student === '') {
+    showToast('لا توجد إجابة للطالب عن هذا السؤال');
+    return;
+  }
+  var btn = document.getElementById('btn-g-' + idx + '-' + qi);
+  var fbEl = document.getElementById('fb-s-' + idx + '-' + qi);
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ جاري...'; }
+  if (fbEl) fbEl.innerHTML = '<div class="loading">⏳ جاري التصحيح بالذكاء المحلي...</div>';
+
+  var kw = localGradeShort(q, student);
+
+  if (!aiOnline) {
+    if (fbEl) fbEl.innerHTML = '<div class="fb-box ' + (kw.correct ? 'fb-ok' : 'fb-bad') + '">' + kw.fb + '</div>';
+    if (btn) { btn.disabled = false; btn.textContent = '🤖 تصحيح بالذكاء'; }
+    showToast(aiOnline ? '' : 'الذكاء غير متصل — استخدم التصحيح المحلي');
+    return;
+  }
+
+  aiGradeShort(q, student).then(function(ai){
+    var kwCorrect = kw.correct || ai.correct;
+    var note = '';
+    if (kw.correct !== ai.correct && ai.score !== undefined) {
+      note = '<br><span style="font-size:12px;opacity:.85;">⚖️ التقييم المحلي: ' + kw.fb + '</span>';
+    }
+    var html = '<div class="fb-box ' + (kwCorrect ? 'fb-ok' : 'fb-bad') + '">' +
+      (kwCorrect ? '✓ ' : '✗ ') + '🤖 ' + ai.feedback +
+      (ai.score !== undefined ? ' — درجة الذكاء: ' + ai.score + '/100' : '') + note +
+    '</div>';
+    if (fbEl) fbEl.innerHTML = html;
+    if (btn) { btn.disabled = false; btn.textContent = '🤖 تصحيح بالذكاء'; }
+  }).catch(function(){
+    if (fbEl) fbEl.innerHTML = '<div class="fb-box ' + (kw.correct ? 'fb-ok' : 'fb-bad') + '">' + kw.fb + '</div>';
+    if (btn) { btn.disabled = false; btn.textContent = '🤖 تصحيح بالذكاء'; }
+  });
+}
+
+function localGradeShort(q, student) {
+  var kws = q.keywords || [];
+  if (!kws.length && q.answer) kws = String(q.answer).split(/[\s,،؛;.]+/).filter(Boolean);
+  var matched = 0;
+  kws.forEach(function(k){ if (student.indexOf(k) >= 0) matched++; });
+  var ratio = kws.length ? matched / kws.length : (student.length > 3 ? 0.5 : 0);
+  var correct = ratio >= 0.5;
+  var fb = 'الدرجة: ' + Math.round(ratio * 100) + '/100 — مطابقة ' + matched + ' من ' + kws.length + ' كلمة مفتاحية' +
+    (q.answer ? '<br>النموذجية: ' + esc(q.answer) : '');
+  return { correct: correct, fb: fb };
+}
+
+function gradeAllShort() {
+  if (!data || !data.attempts) return;
+  var count = 0;
+  data.attempts.forEach(function(a, idx){
+    var p = findPaper(a.paper_id);
+    var qs = p && p.contents && p.contents.quiz && p.contents.quiz.questions;
+    if (!qs) return;
+    qs.forEach(function(q, qi){
+      if (q.type !== 'short') return;
+      var student = (a.answers || [])[qi];
+      if (student === null || student === undefined || student === '') return;
+      count++;
+    });
+  });
+  showToast('التصحيح الجماعي: ' + count + ' سؤال مقالي — يُصحَّح واحداً تلو الآخر. انتظر حتى تظهر النتائج.');
+  gradeAllShort._i = 0;
+  gradeAllShort._total = count;
+  gradeAllNext();
+}
+
+function gradeAllNext() {
+  var idx = gradeAllShort._i++;
+  if (idx >= gradeAllShort._total) { showToast('اكتمل التصحيح الجماعي'); return; }
+  var found = 0;
+  for (var ai = 0; ai < data.attempts.length && found <= idx; ai++) {
+    var a = data.attempts[ai];
+    var p = findPaper(a.paper_id);
+    var qs = p && p.contents && p.contents.quiz && p.contents.quiz.questions;
+    if (!qs) continue;
+    for (var qi = 0; qi < qs.length; qi++) {
+      var q = qs[qi];
+      if (q.type !== 'short') continue;
+      var student = (a.answers || [])[qi];
+      if (student === null || student === undefined || student === '') continue;
+      if (found === idx) {
+        var fbEl = document.getElementById('fb-s-' + ai + '-' + qi);
+        var btn = document.getElementById('btn-g-' + ai + '-' + qi);
+        var done = function(fb, correct) {
+          if (fbEl) fbEl.innerHTML = '<div class="fb-box ' + (correct ? 'fb-ok' : 'fb-bad') + '">' + fb + '</div>';
+          if (btn) { btn.disabled = false; btn.textContent = '🤖 تصحيح بالذكاء'; }
+          gradeAllNext();
+        };
+        if (btn) { btn.disabled = true; btn.textContent = '⏳...'; }
+        if (!aiOnline) { done(localGradeShort(q, student).fb, localGradeShort(q, student).correct); return; }
+        aiGradeShort(q, student).then(function(ai){
+          var kw = localGradeShort(q, student);
+          var kwCorrect = kw.correct || ai.correct;
+          var note = kw.correct !== ai.correct ? '<br><span style="font-size:12px;opacity:.85;">⚖️ التقييم المحلي: ' + kw.fb + '</span>' : '';
+          done((kwCorrect ? '✓ ' : '✗ ') + '🤖 ' + ai.feedback + (ai.score !== undefined ? ' — درجة الذكاء: ' + ai.score + '/100' : '') + note, kwCorrect);
+        }).catch(function(){
+          done(localGradeShort(q, student).fb, localGradeShort(q, student).correct);
+        });
+        return;
+      }
+      found++;
+    }
+  }
+  gradeAllNext();
+}
+
+/* ===== الملازم ===== */
+function renderPapers() {
+  var papers = getPapers();
+  if (!papers.length) {
+    app.innerHTML = '<h1 class="page-title">الملازم</h1><div class="empty"><div class="big">📚</div>لا توجد بيانات — استورد ملف البيانات أولاً.</div>';
+    return;
+  }
+  app.innerHTML =
+    '<h1 class="page-title">الملازم</h1>' +
+    '<p class="page-sub">أعد توليد الملخصات بالذكاء المحلي، أو ولّد محتوى الملازم غير المعالجة.</p>' +
+    '<div class="grid">' + papers.map(function(p){
+      var hasContent = p.contents && Object.keys(p.contents).length > 0;
+      var statusLabel = p.status === 'completed' ? 'مكتمل' : p.status === 'processing' ? 'قيد المعالجة' : 'مُرفَع';
+      var statusVar = p.status === 'completed' ? 'badge-success' : p.status === 'processing' ? 'badge-warning' : 'badge-info';
+      return '<div class="card card-elevated"><div class="card-body">' +
+        '<div style="display:flex;justify-content:space-between;align-items:flex-start;">' +
+          '<h3 style="margin-bottom:2px;">' + esc(p.title) + '</h3>' +
+          '<span class="badge ' + statusVar + '">' + statusLabel + '</span>' +
+        '</div>' +
+        '<div class="meta-grid"><div><span class="k">الملزمة</span>#' + p.id + '</div>' +
+          '<div><span class="k">الحالة</span>' + statusLabel + '</div></div>' +
+        '<div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;">' +
+          (hasContent ? '<button class="btn btn-secondary btn-sm" onclick="regenerateSummary(' + p.id + ')">🤖 إعادة توليد الملخص</button>' : '') +
+          (p.status !== 'completed' ? '<button class="btn btn-primary btn-sm" onclick="generateContent(' + p.id + ')">🤖 توليد المحتوى بالذكاء</button>' : '') +
+        '</div>' +
+        '<div id="paper-fb-' + p.id + '" style="margin-top:10px;"></div>' +
+      '</div></div>';
+    }).join('') + '</div>';
+}
+
+function regenerateSummary(pid) {
+  var p = findPaper(pid);
+  if (!p) return;
+  var sys = 'أنت أستاذ مختص. أعد كتابة ملخص قصير (3-5 جمل) واضح ومنظم لهذه الملزمة، ثم في سطر جديد اذكر أهم 3-5 نقاط رئيسية يبدأ كل منها بشرطة. أجب بالعربية فقط.';
+  var src = (p.contents && p.contents.summary) || {};
+  var user = 'عنوان الملزمة: ' + p.title + '\nالوصف: ' + (p.description || '') + '\nالنقاط الرئيسية الحالية: ' + (src.key_points || []).join('، ');
+  var fbEl = document.getElementById('paper-fb-' + pid);
+  if (fbEl) fbEl.innerHTML = '<div class="loading">⏳ جاري التوليد...</div>';
+  aiChat([{ role: 'system', content: sys }, { role: 'user', content: user }], 300).then(function(text){
+    if (text && p.contents) {
+      if (!p.contents.summary) p.contents.summary = {};
+      p.contents.summary.summary = text.trim();
+      if (fbEl) fbEl.innerHTML = '<div class="fb-box fb-ok">✓ تم التوليد — <a href="#/papers" style="color:var(--primary);">حدّث الصفحة</a></div>';
+    }
+  }).catch(function(){ if (fbEl) fbEl.innerHTML = '<div class="fb-box fb-bad">تعذر الاتصال بالذكاء المحلي</div>'; });
+}
+
+function generateContent(pid) {
+  var p = findPaper(pid);
+  if (!p) return;
+  var sys = 'أنت أستاذ مختص بتحويل الملازم إلى محتوى تعليمي. أعد ملخصاً قصيراً (3-5 جمل) بالعربية لهذه الملزمة ثم في سطر جديد اذكر 3-5 نقاط رئيسية يبدأ كل منها بشرطة.';
+  var user = 'عنوان الملزمة: ' + p.title + '\nاسم الملف: ' + p.file_name + '\nالوصف: ' + (p.description || '');
+  var fbEl = document.getElementById('paper-fb-' + pid);
+  if (fbEl) fbEl.innerHTML = '<div class="loading">⏳ جاري التوليد...</div>';
+  aiChat([{ role: 'system', content: sys }, { role: 'user', content: user }], 300).then(function(text){
+    if (text) {
+      var parts = text.split('\n');
+      p.contents = { summary: { summary: parts[0] || text, key_points: parts.filter(function(l){ return l.indexOf('-') === 0; }).map(function(l){ return l.replace(/^-\s*/, '').trim(); }) } };
+      p.status = 'completed';
+      if (fbEl) fbEl.innerHTML = '<div class="fb-box fb-ok">✓ تم توليد المحتوى</div>';
+      setTimeout(function(){ renderPapers(); }, 1200);
+    }
+  }).catch(function(){ if (fbEl) fbEl.innerHTML = '<div class="fb-box fb-bad">تعذر الاتصال بالذكاء المحلي</div>'; });
+}
+
+/* ===== الملاحة ===== */
+function formatDate(ds) {
+  try { return new Date(ds).toLocaleDateString('ar-IQ', { year:'numeric', month:'short', day:'numeric' }); }
+  catch(e) { return ds; }
+}
+
+var ROUTES = {
+  'login': renderLogin,
+  'import': renderImport,
+  'attempts': renderAttempts,
+  'papers': renderPapers
+};
+
+function navigate(name) {
+  if (name !== 'login' && !isAuthed()) { renderLogin(); return; }
+  var fn = ROUTES[name] || renderImport;
+  fn();
+  document.querySelectorAll('.nav-links a').forEach(function(a){
+    a.classList.toggle('active', a.getAttribute('href') === '#/' + name);
+  });
+  window.scrollTo(0, 0);
+}
+
+function handleHash() {
+  navigate(location.hash.replace('#/', '') || 'import');
+}
+
+window.addEventListener('hashchange', handleHash);
+checkAI();
+handleHash();
+</script>
+</body>
+</html>

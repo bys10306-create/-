@@ -1,0 +1,231 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    direction: rtl;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply text-ink font-sans antialiased min-h-screen;
+    background:
+      radial-gradient(circle at 85% 12%, rgba(30, 58, 138, 0.09) 0%, transparent 45%),
+      radial-gradient(circle at 15% 88%, rgba(197, 155, 39, 0.11) 0%, transparent 45%),
+      linear-gradient(155deg, #f5f3ee 0%, #e7e5df 100%);
+    background-attachment: fixed;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: 'Cairo', 'IBM Plex Sans Arabic', sans-serif;
+  }
+
+  ::selection {
+    background: rgba(197, 155, 39, 0.28);
+    color: #0f294a;
+  }
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex items-center justify-center px-4 py-2 rounded-xl font-semibold transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-gold/60 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  .btn-primary {
+    @apply btn bg-royal-deep text-pure hover:bg-royal focus:ring-royal;
+  }
+
+  .btn-secondary {
+    @apply btn bg-pure text-royal-deep border border-royal-deep/15 hover:border-gold hover:bg-gold-champagne/40 focus:ring-gold;
+  }
+
+  .btn-danger {
+    @apply btn bg-red-600 text-white hover:bg-red-700 focus:ring-red-500;
+  }
+
+  .input {
+    @apply w-full px-4 py-2.5 bg-pure border border-royal-deep/15 rounded-xl text-ink placeholder:text-muted/70 focus:outline-none focus:ring-2 focus:ring-royal/30 focus:border-royal transition-shadow;
+  }
+
+  .card {
+    @apply bg-pure rounded-3xl shadow-card-clean border border-royal-deep/10 overflow-hidden;
+  }
+
+  .badge {
+    @apply inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold;
+  }
+
+  .badge-success {
+    @apply badge bg-emerald-50 text-emerald-700 border border-emerald-200;
+  }
+
+  .badge-warning {
+    @apply badge bg-gold-champagne text-gold-dark border border-gold/40;
+  }
+
+  .badge-danger {
+    @apply badge bg-red-50 text-red-700 border border-red-200;
+  }
+
+  .badge-info {
+    @apply badge bg-royal-tint text-royal border border-royal/20;
+  }
+
+  .surface-card {
+    @apply bg-pure rounded-3xl border border-royal-deep/10 shadow-card-clean;
+  }
+
+  .gold-button {
+    @apply btn bg-gradient-to-l from-gold to-gold-dark text-royal-deep shadow-gold-glow hover:opacity-95 focus:ring-gold;
+  }
+}
+
+@layer utilities {
+  .scrollbar-hide,
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .scrollbar-hide::-webkit-scrollbar,
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* ===== خلفيات أكاديمية ===== */
+.royal-academic-grid {
+  background-color: #0f294a;
+  background-image:
+    radial-gradient(circle at 82% 18%, rgba(197, 155, 39, 0.2) 0%, transparent 52%),
+    radial-gradient(circle at 15% 85%, rgba(37, 99, 235, 0.24) 0%, transparent 50%),
+    linear-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 22px 22px, 22px 22px;
+}
+
+.ivory-academic-grid {
+  background-color: #faf8f5;
+  background-image:
+    radial-gradient(circle at 85% 20%, rgba(197, 155, 39, 0.1) 0%, transparent 55%),
+    linear-gradient(rgba(15, 41, 74, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(15, 41, 74, 0.035) 1px, transparent 1px);
+  background-size: 100% 100%, 20px 20px, 20px 20px;
+}
+
+.wireframe-bar-light {
+  background: linear-gradient(110deg, #ece9e0 8%, #f8f6f0 18%, #ece9e0 33%);
+  background-size: 200% 100%;
+  animation: shimmerWave 2.8s linear infinite;
+}
+
+.wireframe-bar-royal {
+  background: linear-gradient(110deg, #173863 8%, #214b82 18%, #173863 33%);
+  background-size: 200% 100%;
+  animation: shimmerWave 2.8s linear infinite;
+}
+
+@keyframes shimmerWave {
+  to {
+    background-position-x: -200%;
+  }
+}
+
+.border-royal-subtle {
+  border: 1px solid rgba(15, 41, 74, 0.11);
+}
+
+.border-gold-accent {
+  border: 1.5px solid rgba(197, 155, 39, 0.45);
+}
+
+.border-dashed-hook {
+  border: 1.5px dashed rgba(30, 58, 138, 0.35);
+}
+
+.gold-divider {
+  background: linear-gradient(90deg, transparent, rgba(197, 155, 39, 0.65), transparent);
+}
+
+/* ===== نظام الحماية وعدم التصوير ===== */
+.protected-root {
+  position: relative;
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
+  user-select: none;
+}
+
+.protected-root img,
+.protected-root svg,
+.protected-root video,
+.protected-root canvas {
+  -webkit-user-drag: none;
+  user-select: none;
+  pointer-events: auto;
+}
+
+.protected-watermark {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 5;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='240' viewBox='0 0 320 240'%3E%3Cg transform='rotate(-28 160 120)' fill='%23b91c1c' fill-opacity='0.09' font-family='Arial' font-size='18'%3E%3Ctext x='10' y='70'%3E%D9%85%D8%AD%D9%85%D9%8A%3C/text%3E%3Ctext x='10' y='140'%3E%D9%8A%D9%85%D9%86%D8%B9%20%D8%A7%D9%84%D8%AA%D8%B5%D9%88%D9%8A%D8%B1%3C/text%3E%3Ctext x='10' y='210'%3E%D9%85%D9%86%D8%B5%D8%A9%20%D8%A7%D9%84%D9%85%D9%84%D8%A7%D8%B2%D9%85%3C/text%3E%3C/g%3E%3C/svg%3E");
+  background-repeat: repeat;
+}
+
+.protected-blur-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  background: rgba(15, 23, 42, 0.82);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 8px;
+  backdrop-filter: blur(2px);
+  color: #fff;
+  text-align: center;
+  padding: 16px;
+}
+
+.protected-lock-icon {
+  font-size: 40px;
+  line-height: 1;
+}
+
+/* منع الطباعة للمحتوى المحمي */
+@media print {
+  .protected-root {
+    visibility: hidden;
+  }
+  .protected-root::after {
+    visibility: visible;
+    content: "المحتوى محمي — يُمنع التصوير والطباعة";
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 20px;
+    color: #b91c1c;
+    background: #fef2f2;
+  }
+}
+
+.protected-notice-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #b91c1c;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+  padding: 6px 12px;
+}
