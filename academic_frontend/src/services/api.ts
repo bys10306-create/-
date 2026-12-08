@@ -4,7 +4,7 @@ import type { Course, CourseCreate, Lesson, LessonCreate, Enrollment, LessonProg
 import type { ChildReport, ParentOverview, ParentStudentLink } from '../types/parent';
 import type { AppNotification, NotificationList } from '../types/notification';
 import type { SearchResults } from '../types/search';
-import type { GradingStatus, HandwrittenStudentResult, HandwrittenSubmission } from '../types/handwritten';
+import type { ChatMessage, ChatPaperOption, GradingStatus, HandwrittenStudentResult, HandwrittenSubmission } from '../types/handwritten';
 import type {
   AdminSubscription,
   BillingSummary,
@@ -434,6 +434,39 @@ export const gradingApi = {
   },
   mine: async (): Promise<HandwrittenStudentResult[]> => {
     const response = await api.get<HandwrittenStudentResult[]>('/grading/mine', { headers: authHeaders() });
+    return response.data;
+  },
+};
+
+export const chatApi = {
+  papers: async (): Promise<ChatPaperOption[]> => {
+    const response = await api.get<ChatPaperOption[]>('/chat/papers', { headers: authHeaders() });
+    return response.data;
+  },
+  messages: async (): Promise<ChatMessage[]> => {
+    const response = await api.get<ChatMessage[]>('/chat/messages', { headers: authHeaders() });
+    return response.data;
+  },
+  send: async (text: string, paperId: number | null, files: File[]): Promise<ChatMessage[]> => {
+    const formData = new FormData();
+    formData.append('text', text);
+    if (paperId !== null) formData.append('paper_id', String(paperId));
+    files.forEach(file => formData.append('files', file));
+    const response = await api.post<ChatMessage[]>('/chat/messages', formData, {
+      headers: { ...authHeaders(), 'Content-Type': 'multipart/form-data' },
+    });
+    return response.data;
+  },
+  object: async (submissionId: number, text: string): Promise<ChatMessage[]> => {
+    const response = await api.post<ChatMessage[]>(`/chat/submissions/${submissionId}/objection`, { text }, { headers: authHeaders() });
+    return response.data;
+  },
+  objections: async (): Promise<HandwrittenSubmission[]> => {
+    const response = await api.get<HandwrittenSubmission[]>('/chat/objections', { headers: authHeaders() });
+    return response.data;
+  },
+  resolve: async (submissionId: number, scores: Record<string, number>, note?: string): Promise<HandwrittenSubmission> => {
+    const response = await api.post<HandwrittenSubmission>(`/chat/objections/${submissionId}/resolve`, { scores, note }, { headers: authHeaders() });
     return response.data;
   },
 };

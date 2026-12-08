@@ -58,6 +58,11 @@ export interface HandwrittenSubmission {
   score_overrides: Record<string, number> | null;
   teacher_note: string | null;
   is_published: boolean;
+  source: 'teacher' | 'chat';
+  paper_title: string;
+  objection_status: 'open' | 'resolved' | null;
+  objection_text: string | null;
+  objection_at: string | null;
   approved_at: string | null;
   created_at: string | null;
 }
@@ -78,4 +83,36 @@ export interface GradingStatus {
   enabled: boolean;
   webhook: boolean;
   max_pages: number;
+}
+
+export interface ChatResult {
+  id: number;
+  paper_id: number;
+  paper_title: string;
+  status: HandwrittenStatus;
+  total_score: number | null;
+  max_score: number | null;
+  feedback: string | null;
+  questions: { question_id: string; question: string; score: number; max_score: number; feedback: string }[];
+  transcript: TranscriptLine[];
+  review_reasons: string[];
+  reviewed_by_human: boolean;
+  reviewer_note: string | null;
+  objection_status: 'open' | 'resolved' | null;
+}
+
+export interface ChatMessage {
+  id: number;
+  role: 'student' | 'assistant' | 'reviewer';
+  kind: 'text' | 'sheet' | 'result' | 'objection' | 'resolved';
+  content: string;
+  submission_id: number | null;
+  result: ChatResult | null;
+  created_at: string | null;
+}
+
+export interface ChatPaperOption {
+  id: number;
+  title: string;
+  question_count: number;
 }

@@ -12,6 +12,8 @@ import { TeacherDashboard } from './pages/TeacherDashboard';
 import { Billing } from './pages/Billing';
 import { Features } from './pages/Features';
 import { Exams } from './pages/Exams';
+import { Chat } from './pages/Chat';
+import { Reviews } from './pages/Reviews';
 import { useAuth } from './context/AuthContext';
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
@@ -88,6 +90,14 @@ function App() {
       <Route
         path="/teacher"
         element={<TeacherRoute><TeacherDashboard /></TeacherRoute>}
+      />
+      <Route
+        path="/chat"
+        element={<ProtectedRoute><Chat /></ProtectedRoute>}
+      />
+      <Route
+        path="/reviews"
+        element={<TeacherRoute><Reviews /></TeacherRoute>}
       />
       <Route
         path="/billing"

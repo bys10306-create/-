@@ -1,6 +1,5 @@
 """Handwritten answer sheets: teacher upload, grader webhook, review, student results."""
 import json
-from pathlib import Path
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
@@ -24,8 +23,6 @@ from app.services.exam_paper_service import ExamPaperService
 from app.services.subscription_service import SubscriptionService
 
 router = APIRouter(prefix="/grading", tags=["Handwritten grading"])
-
-IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
 
 
 def _to_response(sub: HandwrittenSubmission) -> HandwrittenSubmissionResponse:
@@ -82,20 +79,7 @@ async def submit_handwritten(
     if not name:
         raise HTTPException(status_code=400, detail="اكتب اسم الطالب")
 
-    if not 1 <= len(files) <= settings.GRADER_MAX_PAGES:
-        raise HTTPException(status_code=400, detail=f"ارفع من 1 إلى {settings.GRADER_MAX_PAGES} صور")
-    images = []
-    limit = settings.GRADER_MAX_IMAGE_MB * 1024 * 1024
-    for f in files:
-        ext = Path(f.filename or "").suffix.lower()
-        if ext not in IMAGE_EXTENSIONS:
-            raise HTTPException(status_code=400, detail=f"{f.filename}: الصيغ المقبولة JPG وPNG وWEBP")
-        data = await f.read(limit + 1)
-        if len(data) > limit:
-            raise HTTPException(status_code=413, detail=f"{f.filename}: أكبر من {settings.GRADER_MAX_IMAGE_MB} ميغابايت")
-        if not data:
-            raise HTTPException(status_code=400, detail=f"{f.filename}: ملف فارغ")
-        images.append((f.filename or f"page{len(images) + 1}{ext}", data, f.content_type or "image/jpeg"))
+    images = await hw.read_images(files)
 
     billing = SubscriptionService(db)
     billing.enforce(user, "ai_generations")
@@ -138,6 +122,9 @@ async def review_handwritten(
 ):
     """Correct question scores, add a note, and optionally approve (publishes to the student)."""
     sub = _owned_submission(db, submission_id, current_user)
+    if sub.source == "chat":
+        # The student owns the paper behind a chat sheet: they must not grade themselves.
+        raise HTTPException(status_code=403, detail="تُراجع أوراق الدردشة من صفحة الاعتراضات")
     sub = hw.HandwrittenService(db).review(sub, current_user, data.scores, data.note, data.approve)
     return _to_response(sub)
 
@@ -149,6 +136,8 @@ async def delete_handwritten(
     db: Session = Depends(get_db),
 ):
     sub = _owned_submission(db, submission_id, current_user)
+    if sub.objection_status == "open":
+        raise HTTPException(status_code=409, detail="لا يمكن الحذف أثناء مراجعة اعتراض")
     db.delete(sub)
     db.commit()
     return {"message": "deleted"}

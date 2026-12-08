@@ -5,6 +5,8 @@ import { NotificationBell } from './NotificationBell';
 import { GlobalSearch } from './GlobalSearch';
 import {
   BarChart3,
+  Flag,
+  MessageCircle,
   BookOpen,
   CreditCard,
   Cpu,
@@ -34,7 +36,9 @@ export type NavKey =
   | 'features'
   | 'billing'
   | 'teacher'
-  | 'children';
+  | 'children'
+  | 'chat'
+  | 'reviews';
 
 interface NavItem {
   key: NavKey;
@@ -111,8 +115,11 @@ export function AppHeader({ active, children, hideBottomNav = false }: AppHeader
         { key: 'exams', label: 'بنك الاختبارات', href: '/exams', icon: PlaySquare },
         ...(isTeacher
           ? [{ key: 'teacher' as NavKey, label: 'لوحة الأستاذ', href: '/teacher', icon: BarChart3 }]
-          : []),
+          : [{ key: 'chat' as NavKey, label: 'دردشة التصحيح', shortLabel: 'الدردشة', href: '/chat', icon: MessageCircle }]),
         { key: 'features', label: 'الميزات', href: '/features', icon: Cpu },
+        ...(isTeacher
+          ? [{ key: 'reviews' as NavKey, label: 'اعتراضات الطلاب', shortLabel: 'الاعتراضات', href: '/reviews', icon: Flag }]
+          : []),
       ];
 
   const bottomNav: NavItem[] = isParent

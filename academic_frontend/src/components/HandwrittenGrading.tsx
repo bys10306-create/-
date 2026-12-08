@@ -23,7 +23,7 @@ interface Props {
   quizQuestions: { question: string }[];
 }
 
-function Transcript({ lines }: { lines: TranscriptLine[] }) {
+export function Transcript({ lines }: { lines: TranscriptLine[] }) {
   if (!lines.length) return <p className="text-xs text-muted">لم يُقرأ أي نص من الورقة.</p>;
   return (
     <div dir="rtl" className="space-y-1 text-sm leading-7 text-royal-deep">

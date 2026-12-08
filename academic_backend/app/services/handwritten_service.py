@@ -11,10 +11,11 @@ import hmac
 import json
 import logging
 from datetime import datetime, timedelta, timezone
-from typing import Any, Iterable, Optional
+from pathlib import Path
+from typing import Any, Iterable, List, Optional
 
 import httpx
-from fastapi import HTTPException
+from fastapi import HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -26,6 +27,7 @@ from app.models.handwritten import (
     STATUS_GRADED,
     STATUS_PROCESSING,
     STATUS_QUEUED,
+    ChatMessage,
     HandwrittenSubmission,
 )
 from app.models.user import User
@@ -34,6 +36,9 @@ from app.services.notification_service import NotificationService
 logger = logging.getLogger(__name__)
 
 TYPE_HANDWRITTEN_GRADED = "handwritten.graded"
+TYPE_OBJECTION = "handwritten.objection"
+IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
+MAX_REVIEWERS_NOTIFIED = 50
 EXTERNAL_PREFIX = "hw-"
 
 
@@ -155,6 +160,25 @@ def verify_signature(body: bytes, header: Optional[str]) -> bool:
     return hmac.compare_digest(expected, header[len("sha256="):])
 
 
+async def read_images(files: List[UploadFile]) -> list[tuple[str, bytes, str]]:
+    """Validate and read uploaded sheet photos (shared by teacher upload and student chat)."""
+    if not 1 <= len(files) <= settings.GRADER_MAX_PAGES:
+        raise HTTPException(status_code=400, detail=f"ارفع من 1 إلى {settings.GRADER_MAX_PAGES} صور")
+    limit = settings.GRADER_MAX_IMAGE_MB * 1024 * 1024
+    images = []
+    for f in files:
+        ext = Path(f.filename or "").suffix.lower()
+        if ext not in IMAGE_EXTENSIONS:
+            raise HTTPException(status_code=400, detail=f"{f.filename}: الصيغ المقبولة JPG وPNG وWEBP")
+        data = await f.read(limit + 1)
+        if len(data) > limit:
+            raise HTTPException(status_code=413, detail=f"{f.filename}: أكبر من {settings.GRADER_MAX_IMAGE_MB} ميغابايت")
+        if not data:
+            raise HTTPException(status_code=400, detail=f"{f.filename}: ملف فارغ")
+        images.append((f.filename or f"page{len(images) + 1}{ext}", data, f.content_type or "image/jpeg"))
+    return images
+
+
 # ---- workflow ----
 
 class HandwrittenService:
@@ -195,10 +219,12 @@ class HandwrittenService:
         images: list[tuple[str, bytes, str]],
         student: Optional[User],
         student_name: str,
+        source: str = "teacher",
     ) -> HandwrittenSubmission:
         sub = HandwrittenSubmission(
             paper_id=paper.id,
-            teacher_id=teacher.id,
+            teacher_id=teacher.id if source == "teacher" else None,
+            source=source,
             student_id=student.id if student else None,
             student_name=student_name,
             page_count=len(images),
@@ -250,6 +276,8 @@ class HandwrittenService:
         self.db.commit()
         self.db.refresh(sub)
         logger.info("Handwritten submission %s is now %s", sub.id, sub.status)
+        if sub.source == "chat":
+            self._post_chat_outcome(sub)
         if sub.is_published:
             self._notify_student(sub)
         return True
@@ -315,6 +343,98 @@ class HandwrittenService:
             self._notify_student(sub)
         return sub
 
+    # ---- student chat ----
+
+    def add_message(self, user_id: int, role: str, kind: str, content: str,
+                    submission_id: Optional[int] = None, commit: bool = True) -> ChatMessage:
+        message = ChatMessage(user_id=user_id, role=role, kind=kind, content=content,
+                              submission_id=submission_id)
+        self.db.add(message)
+        if commit:
+            self.db.commit()
+            self.db.refresh(message)
+        return message
+
+    def list_messages(self, user_id: int, after_id: int = 0, limit: int = 200) -> list[ChatMessage]:
+        return (self.db.query(ChatMessage)
+                .filter(ChatMessage.user_id == user_id, ChatMessage.id > after_id)
+                .order_by(ChatMessage.id.asc()).limit(limit).all())
+
+    def pending_chat_sheet(self, user_id: int) -> Optional[HandwrittenSubmission]:
+        return (self.db.query(HandwrittenSubmission)
+                .filter(HandwrittenSubmission.student_id == user_id,
+                        HandwrittenSubmission.source == "chat",
+                        HandwrittenSubmission.status.in_(PENDING_STATUSES))
+                .first())
+
+    def _post_chat_outcome(self, sub: HandwrittenSubmission) -> None:
+        if not sub.student_id:
+            return
+        if sub.status == STATUS_FAILED:
+            text = "تعذّر تصحيح ورقتك. جرّب إرسالها مرة أخرى بصور أوضح وإضاءة جيدة."
+            self.add_message(sub.student_id, "assistant", "text", text, sub.id)
+        elif sub.status == STATUS_GRADED:
+            text = (f"صحّحتُ ورقتك: {sub.total_score:g} من {sub.max_score or 0:g}. "
+                    "هذه نتيجة الذكاء الاصطناعي؛ إذا رأيت خطأً فاضغط «اعتراض» ليراجعها مدقّق بشري.")
+            self.add_message(sub.student_id, "assistant", "result", text, sub.id)
+
+    def _reviewer_ids(self) -> list[int]:
+        rows = (self.db.query(User.id)
+                .filter(User.role.in_(["teacher", "admin"]), User.is_active.is_(True))
+                .limit(MAX_REVIEWERS_NOTIFIED).all())
+        return [row[0] for row in rows]
+
+    def object_to_grade(self, sub: HandwrittenSubmission, student: User, text: str) -> HandwrittenSubmission:
+        if sub.source != "chat" or sub.student_id != student.id:
+            raise HTTPException(status_code=404, detail="Submission not found")
+        if sub.status not in {STATUS_GRADED, STATUS_APPROVED}:
+            raise HTTPException(status_code=409, detail="لا يمكن الاعتراض قبل اكتمال التصحيح")
+        if sub.objection_status == "open":
+            raise HTTPException(status_code=409, detail="اعتراضك قيد المراجعة بالفعل")
+        sub.objection_status = "open"
+        sub.objection_text = text.strip()
+        sub.objection_at = datetime.now(timezone.utc)
+        self.add_message(student.id, "student", "objection", sub.objection_text, sub.id, commit=False)
+        self.add_message(student.id, "assistant", "text",
+                         "وصل اعتراضك إلى المدقّقين. سيراجع أحدهم ورقتك ويصلك الرد هنا.", sub.id, commit=False)
+        self.db.commit()
+        self.db.refresh(sub)
+        NotificationService(self.db).create_many(
+            self._reviewer_ids(),
+            type=TYPE_OBJECTION,
+            title="اعتراض طالب على تصحيح",
+            body=f"{sub.student_name} اعترض على تصحيح ورقته في «{sub.paper_title}».",
+            link="/reviews",
+        )
+        return sub
+
+    def list_open_objections(self) -> list[HandwrittenSubmission]:
+        return (self.db.query(HandwrittenSubmission)
+                .filter(HandwrittenSubmission.objection_status == "open")
+                .order_by(HandwrittenSubmission.objection_at.asc()).all())
+
+    def resolve_objection(self, sub: HandwrittenSubmission, reviewer: User,
+                          scores: dict[str, float], note: Optional[str]) -> HandwrittenSubmission:
+        if sub.objection_status != "open":
+            raise HTTPException(status_code=409, detail="لا يوجد اعتراض مفتوح على هذه الورقة")
+        before = sub.total_score
+        self.review(sub, reviewer, scores, note, approve=True)
+        sub.objection_status = "resolved"
+        changed = sub.total_score != before
+        outcome = (f"راجع مدقّق بشري ورقتك وعدّل الدرجة إلى {sub.total_score:g} من {sub.max_score or 0:g}."
+                   if changed else
+                   f"راجع مدقّق بشري ورقتك وأكّد الدرجة: {sub.total_score:g} من {sub.max_score or 0:g}.")
+        if note:
+            outcome += f"\nملاحظة المدقّق: {note}"
+        self.add_message(sub.student_id, "reviewer", "resolved", outcome, sub.id, commit=False)
+        self.db.commit()
+        self.db.refresh(sub)
+        if sub.student_id:
+            NotificationService(self.db).create(
+                user_id=sub.student_id, type=TYPE_HANDWRITTEN_GRADED,
+                title="تمت مراجعة اعتراضك", body=outcome.split("\n")[0], link="/chat")
+        return sub
+
     def _notify_student(self, sub: HandwrittenSubmission) -> None:
         if not sub.student_id:
             return
@@ -324,5 +444,5 @@ class HandwrittenService:
             type=TYPE_HANDWRITTEN_GRADED,
             title="نتيجة ورقتك جاهزة",
             body=f"صُحّحت ورقتك في «{title}»: {sub.total_score:g} من {sub.max_score or 0:g}.",
-            link="/exams",
+            link="/chat" if sub.source == "chat" else "/exams",
         )

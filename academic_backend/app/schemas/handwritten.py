@@ -29,6 +29,11 @@ class HandwrittenSubmissionResponse(BaseModel):
     score_overrides: Optional[Dict[str, float]] = None
     teacher_note: Optional[str] = None
     is_published: bool
+    source: str = "teacher"
+    paper_title: str = ""
+    objection_status: Optional[str] = None
+    objection_text: Optional[str] = None
+    objection_at: Optional[datetime] = None
     approved_at: Optional[datetime] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
@@ -66,3 +71,54 @@ class GradingStatus(BaseModel):
     enabled: bool
     webhook: bool
     max_pages: int
+
+
+class ChatQuestionResult(BaseModel):
+    question_id: str
+    question: str = ""
+    score: float
+    max_score: float
+    feedback: str = ""
+
+
+class ChatResult(BaseModel):
+    """A graded sheet as the student sees it inside the chat."""
+
+    id: int
+    paper_id: int
+    paper_title: str
+    status: str
+    total_score: Optional[float] = None
+    max_score: Optional[float] = None
+    feedback: Optional[str] = None
+    questions: List[ChatQuestionResult] = []
+    transcript: List[Dict[str, Any]] = []
+    review_reasons: List[str] = []
+    reviewed_by_human: bool = False
+    reviewer_note: Optional[str] = None
+    objection_status: Optional[str] = None
+
+
+class ChatMessageResponse(BaseModel):
+    id: int
+    role: str
+    kind: str
+    content: str
+    submission_id: Optional[int] = None
+    result: Optional[ChatResult] = None
+    created_at: Optional[datetime] = None
+
+
+class ChatPaperOption(BaseModel):
+    id: int
+    title: str
+    question_count: int
+
+
+class ObjectionRequest(BaseModel):
+    text: str = Field(min_length=3, max_length=2000)
+
+
+class ResolveRequest(BaseModel):
+    scores: Dict[str, float] = Field(default_factory=dict)
+    note: Optional[str] = Field(default=None, max_length=2000)

@@ -50,6 +50,13 @@ class HandwrittenSubmission(Base):
     approved_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     approved_at = Column(DateTime(timezone=True), nullable=True)
 
+    # "teacher": uploaded by the paper's teacher. "chat": sent by the student in their own chat,
+    # graded by the AI and shown at once; a human reviews only if the student objects.
+    source = Column(String(10), nullable=False, default="teacher")
+    objection_status = Column(String(10), nullable=True)  # None | open | resolved
+    objection_text = Column(Text, nullable=True)
+    objection_at = Column(DateTime(timezone=True), nullable=True)
+
     last_polled_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
@@ -74,8 +81,37 @@ class HandwrittenSubmission(Base):
         return round(total, 2)
 
     @property
+    def paper_title(self) -> str:
+        return self.paper.title if self.paper else ""
+
+    @property
     def is_published(self) -> bool:
-        """Visible to the student: approved, or graded with nothing the teacher must check."""
+        """Visible to the student.
+
+        Chat sheets are shown as soon as the AI has graded them. Teacher sheets wait for the
+        teacher unless the AI found nothing to double-check.
+        """
+        if self.source == "chat":
+            return self.status in (STATUS_GRADED, STATUS_APPROVED)
         return self.status == STATUS_APPROVED or (
             self.status == STATUS_GRADED and not self.requires_review
         )
+
+
+class ChatMessage(Base):
+    """One message in a student's own chat (role: student | assistant | reviewer)."""
+
+    __tablename__ = "chat_messages"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    role = Column(String(10), nullable=False)
+    # text | sheet | result | objection | resolved
+    kind = Column(String(12), nullable=False, default="text")
+    content = Column(Text, nullable=False, default="")
+    submission_id = Column(Integer, ForeignKey("handwritten_submissions.id", ondelete="SET NULL"), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    submission = relationship("HandwrittenSubmission")
+
+    __table_args__ = (Index("ix_chat_messages_user_id_id", "user_id", "id"),)
