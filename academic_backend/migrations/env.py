@@ -11,6 +11,9 @@ import app.models.exam_paper  # noqa: F401
 import app.models.billing  # noqa: F401
 import app.models.notification  # noqa: F401
 import app.models.handwritten  # noqa: F401
+import app.models.marketplace  # noqa: F401
+import app.models.activation  # noqa: F401
+import app.models.review  # noqa: F401
 
 config = context.config
 if config.config_file_name is not None:

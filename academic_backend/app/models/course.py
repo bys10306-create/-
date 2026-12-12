@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Text, Boolean, DateTime, ForeignKey, Index, UniqueConstraint
+from sqlalchemy import Column, Integer, String, Text, Boolean, DateTime, Float, ForeignKey, Index, UniqueConstraint
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 
@@ -16,6 +16,9 @@ class Course(Base):
     price = Column(Integer, default=0, nullable=False)
     image_url = Column(String(500), nullable=True)
     is_published = Column(Boolean, default=False, nullable=False)
+    # Denormalized review aggregates so lists can sort by rating cheaply.
+    average_rating = Column(Float, default=0, nullable=False)
+    ratings_count = Column(Integer, default=0, nullable=False)
     instructor_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())

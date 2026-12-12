@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.services.course_service import CourseService
+from app.services.marketplace_service import MarketplaceService
 from app.services.subscription_service import SubscriptionService
 from app.services.notification_service import (
     NotificationService,
@@ -17,6 +18,8 @@ from app.schemas.course import (
     EnrollmentResponse, LessonProgressResponse, ProgressUpdate,
     CourseProgressReport, CourseAnalytics, TeacherOverview,
 )
+from app.schemas.billing import InvoiceResponse
+from app.schemas.marketplace import CoursePurchaseResponse, PurchaseCheckoutResponse
 from app.api.routers.auth import get_current_user
 from app.models.user import User, ParentStudentLink
 
@@ -199,12 +202,25 @@ async def enroll_in_course(
     current_user: User | None = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Enroll the current user in a course."""
+    """Enroll the current user in a course (paid courses require a purchase)."""
     user = _require_auth(current_user)
     service = CourseService(db)
+    course = service.get_course(course_id)
+    if course is None:
+        raise HTTPException(status_code=404, detail="Course not found")
+
+    # Paid course: an active purchase is the access ticket. Owners and admins
+    # are never charged (see MarketplaceService.has_access).
+    if not MarketplaceService(db).has_access(course, user):
+        raise HTTPException(
+            status_code=402,
+            detail="هذه الدورة مدفوعة. أكمل عملية الشراء أولاً ثم سجّل فيها.",
+        )
+
     # Plan limit: how many courses a student may follow at the same time.
+    # Owners and admins are never limited on a course they manage.
     already_enrolled = service.get_enrollment(course_id, user.id) is not None
-    if not already_enrolled:
+    if not already_enrolled and course.instructor_id != user.id and user.role != "admin":
         SubscriptionService(db).enforce(user, "enrolled_courses")
     enrollment = service.enroll_student(course_id, user.id)
 
@@ -220,6 +236,46 @@ async def enroll_in_course(
                 link=f"/courses/{course_id}",
             )
     return _enrollment_response(service, enrollment)
+
+
+@router.post("/{course_id}/purchase", response_model=PurchaseCheckoutResponse)
+async def purchase_course(
+    course_id: int,
+    current_user: User | None = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Start (or resume) the payment of a priced course.
+
+    Creates a pending invoice; the enrollment is created automatically once an
+    admin confirms the transfer or the payment gateway webhook arrives.
+    """
+    user = _require_auth(current_user)
+    course = CourseService(db).get_course(course_id)
+    purchase, invoice, checkout = MarketplaceService(db).create_purchase(user, course)
+    return PurchaseCheckoutResponse(
+        purchase=CoursePurchaseResponse.model_validate(purchase),
+        invoice=InvoiceResponse.model_validate(invoice),
+        checkout_url=checkout.url,
+        instructions=checkout.instructions,
+    )
+
+
+@router.get("/{course_id}/purchase", response_model=PurchaseCheckoutResponse)
+async def get_course_purchase(
+    course_id: int,
+    current_user: User | None = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Status of the current user's purchase for a course."""
+    user = _require_auth(current_user)
+    course = CourseService(db).get_course(course_id)
+    purchase, checkout = MarketplaceService(db).purchase_checkout(user, course)
+    return PurchaseCheckoutResponse(
+        purchase=CoursePurchaseResponse.model_validate(purchase),
+        invoice=InvoiceResponse.model_validate(purchase.invoice),
+        checkout_url=checkout.url,
+        instructions=checkout.instructions,
+    )
 
 
 @router.get("/{course_id}/progress", response_model=EnrollmentResponse)

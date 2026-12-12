@@ -14,6 +14,19 @@ import type {
   Plan,
   UsageSummary,
 } from '../types/billing';
+import type {
+  Earning,
+  EarningsSummary,
+  Payout,
+  PurchaseCheckout,
+} from '../types/marketplace';
+import type {
+  ActivationCode,
+  CodeBatch,
+  CodeBatchPayload,
+  RedeemResult,
+} from '../types/activation';
+import type { Review, ReviewList, TeacherProfile } from '../types/review';
 
 const API_BASE = '/api/v1';
 
@@ -271,6 +284,128 @@ export const billingApi = {
     );
     return response.data;
   },
+  adminRefundInvoice: async (invoiceId: number): Promise<Invoice> => {
+    const response = await api.post<Invoice>(
+      `/billing/admin/invoices/${invoiceId}/refund`,
+      {},
+      { headers: authHeaders() },
+    );
+    return response.data;
+  },
+  adminListPayouts: async (status?: string): Promise<Payout[]> => {
+    const response = await api.get<Payout[]>('/billing/admin/payouts', {
+      params: { status },
+      headers: authHeaders(),
+    });
+    return response.data;
+  },
+  adminPayoutAction: async (
+    payoutId: number,
+    action: 'approve' | 'reject' | 'mark-paid',
+    payload: { reference?: string; note?: string } = {},
+  ): Promise<Payout> => {
+    const response = await api.post<Payout>(
+      `/billing/admin/payouts/${payoutId}/${action}`,
+      { reference: payload.reference || null, note: payload.note || null },
+      { headers: authHeaders() },
+    );
+    return response.data;
+  },
+  redeemCode: async (code: string): Promise<RedeemResult> => {
+    const response = await api.post<RedeemResult>('/billing/redeem', { code }, { headers: authHeaders() });
+    return response.data;
+  },
+  adminCreateCodes: async (payload: CodeBatchPayload): Promise<CodeBatch> => {
+    const response = await api.post<CodeBatch>('/billing/admin/codes/batch', payload, { headers: authHeaders() });
+    return response.data;
+  },
+  adminListCodes: async (params?: { status?: string; batch_label?: string; kind?: string }): Promise<ActivationCode[]> => {
+    const response = await api.get<ActivationCode[]>('/billing/admin/codes', {
+      params,
+      headers: authHeaders(),
+    });
+    return response.data;
+  },
+  adminDisableCode: async (codeId: number): Promise<ActivationCode> => {
+    const response = await api.post<ActivationCode>(
+      `/billing/admin/codes/${codeId}/disable`,
+      {},
+      { headers: authHeaders() },
+    );
+    return response.data;
+  },
+};
+
+export const marketplaceApi = {
+  earnings: async (status?: string): Promise<Earning[]> => {
+    const response = await api.get<Earning[]>('/teacher/earnings', {
+      params: { status },
+      headers: authHeaders(),
+    });
+    return response.data;
+  },
+  earningsSummary: async (): Promise<EarningsSummary> => {
+    const response = await api.get<EarningsSummary>('/teacher/earnings/summary', { headers: authHeaders() });
+    return response.data;
+  },
+  payouts: async (): Promise<Payout[]> => {
+    const response = await api.get<Payout[]>('/teacher/payouts', { headers: authHeaders() });
+    return response.data;
+  },
+  requestPayout: async (amount: number, note?: string): Promise<Payout> => {
+    const response = await api.post<Payout>(
+      '/teacher/payouts',
+      { amount, note: note || null },
+      { headers: authHeaders() },
+    );
+    return response.data;
+  },
+};
+
+export const reviewsApi = {
+  listCourse: async (courseId: number, skip = 0, limit = 20): Promise<ReviewList> => {
+    const response = await api.get<ReviewList>(`/courses/${courseId}/reviews`, {
+      params: { skip, limit },
+    });
+    return response.data;
+  },
+  createCourse: async (courseId: number, rating: number, comment?: string): Promise<Review> => {
+    const response = await api.post<Review>(
+      `/courses/${courseId}/reviews`,
+      { rating, comment: comment || null },
+      { headers: authHeaders() },
+    );
+    return response.data;
+  },
+  update: async (reviewId: number, rating?: number, comment?: string): Promise<Review> => {
+    const response = await api.patch<Review>(
+      `/reviews/${reviewId}`,
+      { rating: rating ?? null, comment: comment ?? null },
+      { headers: authHeaders() },
+    );
+    return response.data;
+  },
+  remove: async (reviewId: number): Promise<void> => {
+    await api.delete(`/reviews/${reviewId}`, { headers: authHeaders() });
+  },
+  listInstructor: async (teacherId: number, skip = 0, limit = 20): Promise<ReviewList> => {
+    const response = await api.get<ReviewList>(`/teachers/${teacherId}/reviews`, {
+      params: { skip, limit },
+    });
+    return response.data;
+  },
+  createInstructor: async (teacherId: number, rating: number, comment?: string): Promise<Review> => {
+    const response = await api.post<Review>(
+      `/teachers/${teacherId}/reviews`,
+      { rating, comment: comment || null },
+      { headers: authHeaders() },
+    );
+    return response.data;
+  },
+  teacherProfile: async (teacherId: number): Promise<TeacherProfile> => {
+    const response = await api.get<TeacherProfile>(`/teachers/${teacherId}`);
+    return response.data;
+  },
 };
 
 export const notificationsApi = {
@@ -342,6 +477,14 @@ export const coursesApi = {
   },
   enroll: async (courseId: number): Promise<Enrollment> => {
     const response = await api.post<Enrollment>(`/courses/${courseId}/enroll`, {}, { headers: authHeaders() });
+    return response.data;
+  },
+  purchase: async (courseId: number): Promise<PurchaseCheckout> => {
+    const response = await api.post<PurchaseCheckout>(`/courses/${courseId}/purchase`, {}, { headers: authHeaders() });
+    return response.data;
+  },
+  getPurchase: async (courseId: number): Promise<PurchaseCheckout> => {
+    const response = await api.get<PurchaseCheckout>(`/courses/${courseId}/purchase`, { headers: authHeaders() });
     return response.data;
   },
   getMyProgress: async (courseId: number): Promise<Enrollment> => {

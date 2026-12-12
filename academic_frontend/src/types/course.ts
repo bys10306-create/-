@@ -8,6 +8,8 @@ export interface Course {
   image_url: string | null;
   is_published: boolean;
   instructor_id: number | null;
+  average_rating: number;
+  ratings_count: number;
   created_at: string;
   updated_at: string | null;
   lessons: Lesson[];

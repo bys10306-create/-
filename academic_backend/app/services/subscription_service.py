@@ -345,6 +345,26 @@ class SubscriptionService:
         self.db.refresh(invoice)
         return invoice
 
+    def create_custom_invoice(
+        self,
+        user: User,
+        amount: int,
+        currency: Optional[str] = None,
+    ) -> Invoice:
+        """Invoice not tied to a plan (used by the course marketplace)."""
+        invoice = Invoice(
+            number=self._next_invoice_number(),
+            user_id=user.id,
+            amount=int(amount),
+            currency=currency or settings.BILLING_CURRENCY,
+            status=InvoiceStatus.PENDING,
+            provider=settings.PAYMENT_PROVIDER,
+        )
+        self.db.add(invoice)
+        self.db.commit()
+        self.db.refresh(invoice)
+        return invoice
+
     def _next_invoice_number(self) -> str:
         stamp = datetime.now(timezone.utc).strftime("%Y%m%d")
         suffix = uuid.uuid4().hex[:6].upper()

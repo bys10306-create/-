@@ -191,6 +191,8 @@ class CourseUpdate(BaseModel):
 class CourseResponse(CourseBase):
     id: int
     instructor_id: Optional[int] = None
+    average_rating: float = 0
+    ratings_count: int = 0
     created_at: datetime
     updated_at: Optional[datetime] = None
     lessons: List[LessonResponse] = []

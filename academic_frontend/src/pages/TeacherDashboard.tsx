@@ -6,6 +6,7 @@ import { Card, CardContent } from '../components/Card';
 import { Badge } from '../components/Badge';
 import { useAuth } from '../context/AuthContext';
 import { coursesApi } from '../services/api';
+import { TeacherEarnings } from '../components/TeacherEarnings';
 import type { CourseAnalytics, TeacherOverview } from '../types/course';
 import { BookOpen, CheckCircle, Clock, GraduationCap, TrendingUp, Users } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -146,6 +147,10 @@ export function TeacherDashboard() {
               </Card>
             );
           })}
+        </div>
+
+        <div className="mb-6">
+          <TeacherEarnings />
         </div>
 
         <div className="grid gap-6 lg:grid-cols-3">

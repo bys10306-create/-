@@ -4,13 +4,17 @@ import { Button } from '../components/Button';
 import { Card, CardContent } from '../components/Card';
 import { Badge } from '../components/Badge';
 import { Modal } from '../components/Modal';
+import { Input } from '../components/Input';
 import { useAuth } from '../context/AuthContext';
-import { billingApi } from '../services/api';
+import { billingApi, coursesApi } from '../services/api';
 import type { AdminSubscription, BillingSummary, CurrentPlan, Invoice, Plan } from '../types/billing';
+import type { Payout } from '../types/marketplace';
+import type { ActivationCode, CodeBatch, CodeBatchPayload } from '../types/activation';
+import type { Course } from '../types/course';
 import { formatLimit, formatMoney } from '../types/billing';
 import {
-  AlertCircle, CheckCircle2, CreditCard, Gauge, Loader2,
-  Receipt, ShieldCheck, Sparkles, TrendingUp,
+  AlertCircle, CheckCircle2, Copy, CreditCard, Gauge, KeyRound, Loader2,
+  Receipt, ShieldCheck, Sparkles, Ticket, TrendingUp, Wallet,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
@@ -40,6 +44,20 @@ const INVOICE_VARIANTS: Record<string, 'default' | 'success' | 'warning' | 'dang
   paid: 'success',
   failed: 'danger',
   refunded: 'info',
+};
+
+const PAYOUT_LABELS: Record<string, string> = {
+  requested: 'مطلوب',
+  approved: 'معتمد',
+  paid: 'مدفوع',
+  rejected: 'مرفوض',
+};
+
+const PAYOUT_VARIANTS: Record<string, 'default' | 'success' | 'warning' | 'danger' | 'info'> = {
+  requested: 'warning',
+  approved: 'info',
+  paid: 'success',
+  rejected: 'danger',
 };
 
 function formatDate(value: string | null): string {
@@ -77,6 +95,22 @@ export function Billing() {
   const [summary, setSummary] = useState<BillingSummary | null>(null);
   const [adminSubscriptions, setAdminSubscriptions] = useState<AdminSubscription[]>([]);
   const [pendingInvoices, setPendingInvoices] = useState<Invoice[]>([]);
+  const [payouts, setPayouts] = useState<Payout[]>([]);
+  const [activationCodes, setActivationCodes] = useState<ActivationCode[]>([]);
+  const [adminCourses, setAdminCourses] = useState<Course[]>([]);
+  const [generatedBatch, setGeneratedBatch] = useState<CodeBatch | null>(null);
+  const [redeemText, setRedeemText] = useState('');
+  const [redeeming, setRedeeming] = useState(false);
+  const [codeForm, setCodeForm] = useState({
+    kind: 'plan' as 'plan' | 'course',
+    planId: '',
+    courseId: '',
+    count: 10,
+    faceValue: 0,
+    durationDays: '',
+    expiresAt: '',
+    maxUses: 1,
+  });
   const [loading, setLoading] = useState(true);
   const [busyPlan, setBusyPlan] = useState<string | null>(null);
   const [checkout, setCheckout] = useState<{ number: string; amount: number; currency: string; instructions: string } | null>(null);
@@ -94,14 +128,20 @@ export function Billing() {
       setInvoices(invoiceList);
 
       if (isAdmin) {
-        const [adminSummary, subs, adminInvoices] = await Promise.all([
+        const [adminSummary, subs, adminInvoices, adminPayouts, codesList, courseList] = await Promise.all([
           billingApi.adminSummary(),
           billingApi.adminListSubscriptions(),
           billingApi.adminListInvoices(),
+          billingApi.adminListPayouts(),
+          billingApi.adminListCodes(),
+          coursesApi.list({ mine_only: true }),
         ]);
         setSummary(adminSummary);
         setAdminSubscriptions(subs);
         setPendingInvoices(adminInvoices.filter(invoice => invoice.status === 'pending'));
+        setPayouts(adminPayouts);
+        setActivationCodes(codesList);
+        setAdminCourses(courseList);
       }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'فشل في تحميل بيانات الاشتراك');
@@ -171,6 +211,99 @@ export function Billing() {
     }
   };
 
+  const handlePayoutAction = async (payout: Payout, action: 'approve' | 'reject' | 'mark-paid') => {
+    let reference: string | undefined;
+    if (action === 'mark-paid') {
+      const entered = window.prompt(`رقم عملية التحويل للطلب #${payout.id}:`);
+      if (!entered) return;
+      reference = entered;
+    }
+    try {
+      setBusyPlan(`payout-${payout.id}`);
+      await billingApi.adminPayoutAction(payout.id, action, { reference });
+      toast.success('تم تحديث طلب السحب');
+      await load();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'تعذّر تحديث طلب السحب');
+    } finally {
+      setBusyPlan(null);
+    }
+  };
+
+  const handleRedeem = async () => {
+    const code = redeemText.trim();
+    if (!code) {
+      toast.error('أدخل كود التفعيل أولاً');
+      return;
+    }
+    try {
+      setRedeeming(true);
+      const result = await billingApi.redeemCode(code);
+      toast.success(result.message);
+      setRedeemText('');
+      await load();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'تعذّر تفعيل الكود');
+    } finally {
+      setRedeeming(false);
+    }
+  };
+
+  const handleGenerateCodes = async () => {
+    if (codeForm.kind === 'plan' && !codeForm.planId) {
+      toast.error('اختر الخطة');
+      return;
+    }
+    if (codeForm.kind === 'course' && !codeForm.courseId) {
+      toast.error('اختر الدورة');
+      return;
+    }
+    try {
+      setBusyPlan('codes');
+      const payload: CodeBatchPayload = {
+        kind: codeForm.kind,
+        count: Number(codeForm.count) || 1,
+        face_value: Number(codeForm.faceValue) || 0,
+        max_uses: Number(codeForm.maxUses) || 1,
+        plan_id: codeForm.kind === 'plan' ? Number(codeForm.planId) : null,
+        course_id: codeForm.kind === 'course' ? Number(codeForm.courseId) : null,
+        duration_days: codeForm.durationDays ? Number(codeForm.durationDays) : null,
+        expires_at: codeForm.expiresAt ? new Date(codeForm.expiresAt).toISOString() : null,
+      };
+      const batch = await billingApi.adminCreateCodes(payload);
+      setGeneratedBatch(batch);
+      toast.success(`تم توليد ${batch.codes.length} كوداً`);
+      await load();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'تعذّر توليد الكروت');
+    } finally {
+      setBusyPlan(null);
+    }
+  };
+
+  const handleDisableCode = async (code: ActivationCode) => {
+    try {
+      setBusyPlan(`code-${code.id}`);
+      await billingApi.adminDisableCode(code.id);
+      toast.success('تم تعطيل الكود');
+      await load();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'تعذّر تعطيل الكود');
+    } finally {
+      setBusyPlan(null);
+    }
+  };
+
+  const handleCopyCodes = async () => {
+    if (!generatedBatch) return;
+    try {
+      await navigator.clipboard.writeText(generatedBatch.codes.join('\n'));
+      toast.success('تم نسخ الأكواد');
+    } catch {
+      toast.error('تعذّر النسخ، حدّد النص يدوياً');
+    }
+  };
+
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center">
@@ -198,6 +331,32 @@ export function Billing() {
             <CreditCard className="w-5 h-5" />
           </div>
         </section>
+
+        {/* Redeem a prepaid card */}
+        <Card>
+          <CardContent>
+            <div className="flex items-center gap-2 mb-3">
+              <KeyRound className="w-5 h-5 text-royal" />
+              <h2 className="text-lg font-semibold text-royal-deep">لدي كود اشتراك</h2>
+            </div>
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="flex-1 min-w-[220px]">
+                <Input
+                  label="كود التفعيل"
+                  placeholder="XXXX-XXXX-XXXX-XXXX"
+                  value={redeemText}
+                  onChange={event => setRedeemText(event.target.value)}
+                />
+              </div>
+              <Button onClick={handleRedeem} loading={redeeming}>
+                تفعيل الكود
+              </Button>
+            </div>
+            <p className="text-[10px] text-muted mt-2">
+              تُباع الكروت عبر المكاتب والوكلاء المعتمدين، وكل كود يُستخدم مرة واحدة حسب نوعه.
+            </p>
+          </CardContent>
+        </Card>
 
         {/* Current plan */}
         {current && (
@@ -387,6 +546,245 @@ export function Billing() {
                   </tbody>
                 </table>
               </div>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* Admin: teacher payouts */}
+        {isAdmin && (
+          <Card>
+            <CardContent>
+              <div className="flex items-center gap-2 mb-4">
+                <Wallet className="w-5 h-5 text-royal" />
+                <h2 className="text-lg font-semibold text-royal-deep">طلبات سحب الأرباح (إدارة)</h2>
+              </div>
+              {payouts.length === 0 ? (
+                <p className="text-sm text-muted">لا توجد طلبات سحب من المعلمين.</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="min-w-full text-sm">
+                    <thead className="bg-ivory text-royal-deep/70">
+                      <tr>
+                        <th className="text-right px-3 py-2">#</th>
+                        <th className="text-right px-3 py-2">المعلم</th>
+                        <th className="text-right px-3 py-2">المبلغ</th>
+                        <th className="text-right px-3 py-2">الحالة</th>
+                        <th className="text-right px-3 py-2">المرجع</th>
+                        <th className="text-right px-3 py-2">إجراء</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-royal-deep/10">
+                      {payouts.map(payout => (
+                        <tr key={payout.id}>
+                          <td className="px-3 py-2 text-royal-deep">{payout.id}</td>
+                          <td className="px-3 py-2 text-royal-deep/70">#{payout.teacher_id}</td>
+                          <td className="px-3 py-2 font-semibold text-royal-deep">
+                            {formatMoney(payout.amount, summary?.currency || 'IQD')}
+                          </td>
+                          <td className="px-3 py-2">
+                            <Badge variant={PAYOUT_VARIANTS[payout.status] || 'default'}>
+                              {PAYOUT_LABELS[payout.status] || payout.status}
+                            </Badge>
+                          </td>
+                          <td className="px-3 py-2 text-royal-deep/70 font-mono text-xs">{payout.reference || '—'}</td>
+                          <td className="px-3 py-2">
+                            <div className="flex flex-wrap gap-1">
+                              {payout.status === 'requested' && (
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  loading={busyPlan === `payout-${payout.id}`}
+                                  onClick={() => handlePayoutAction(payout, 'approve')}
+                                >
+                                  اعتماد
+                                </Button>
+                              )}
+                              {(payout.status === 'requested' || payout.status === 'approved') && (
+                                <>
+                                  <Button
+                                    size="sm"
+                                    loading={busyPlan === `payout-${payout.id}`}
+                                    onClick={() => handlePayoutAction(payout, 'mark-paid')}
+                                  >
+                                    تم التحويل
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="danger"
+                                    loading={busyPlan === `payout-${payout.id}`}
+                                    onClick={() => handlePayoutAction(payout, 'reject')}
+                                  >
+                                    رفض
+                                  </Button>
+                                </>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        )}
+
+        {/* Admin: activation codes */}
+        {isAdmin && (
+          <Card>
+            <CardContent>
+              <div className="flex items-center gap-2 mb-4">
+                <Ticket className="w-5 h-5 text-royal" />
+                <h2 className="text-lg font-semibold text-royal-deep">كروت التفعيل (إدارة)</h2>
+              </div>
+
+              <div className="grid gap-3 md:grid-cols-3 mb-4">
+                <div>
+                  <label className="block text-xs font-bold text-royal-deep mb-1.5">نوع الكرت</label>
+                  <select
+                    className="w-full px-4 py-2.5 bg-pure border border-royal-deep/15 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-royal/30"
+                    value={codeForm.kind}
+                    onChange={event => setCodeForm({ ...codeForm, kind: event.target.value as 'plan' | 'course' })}
+                  >
+                    <option value="plan">اشتراك خطة</option>
+                    <option value="course">فتح دورة</option>
+                  </select>
+                </div>
+
+                {codeForm.kind === 'plan' ? (
+                  <div>
+                    <label className="block text-xs font-bold text-royal-deep mb-1.5">الخطة</label>
+                    <select
+                      className="w-full px-4 py-2.5 bg-pure border border-royal-deep/15 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-royal/30"
+                      value={codeForm.planId}
+                      onChange={event => setCodeForm({ ...codeForm, planId: event.target.value })}
+                    >
+                      <option value="">اختر الخطة</option>
+                      {plans.map(plan => (
+                        <option key={plan.id} value={plan.id}>{plan.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                ) : (
+                  <div>
+                    <label className="block text-xs font-bold text-royal-deep mb-1.5">الدورة</label>
+                    <select
+                      className="w-full px-4 py-2.5 bg-pure border border-royal-deep/15 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-royal/30"
+                      value={codeForm.courseId}
+                      onChange={event => setCodeForm({ ...codeForm, courseId: event.target.value })}
+                    >
+                      <option value="">اختر الدورة</option>
+                      {adminCourses.map(course => (
+                        <option key={course.id} value={course.id}>{course.title}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                <Input
+                  type="number"
+                  min={1}
+                  label="عدد الكروت"
+                  value={codeForm.count}
+                  onChange={event => setCodeForm({ ...codeForm, count: Number(event.target.value) })}
+                />
+                <Input
+                  type="number"
+                  min={0}
+                  label="قيمة الكرت (د.ع)"
+                  value={codeForm.faceValue}
+                  onChange={event => setCodeForm({ ...codeForm, faceValue: Number(event.target.value) })}
+                />
+                {codeForm.kind === 'plan' && (
+                  <Input
+                    type="number"
+                    min={1}
+                    label="مدة مخصّصة بالأيام (اختياري)"
+                    value={codeForm.durationDays}
+                    onChange={event => setCodeForm({ ...codeForm, durationDays: event.target.value })}
+                  />
+                )}
+                <Input
+                  type="date"
+                  label="ينتهي في (اختياري)"
+                  value={codeForm.expiresAt}
+                  onChange={event => setCodeForm({ ...codeForm, expiresAt: event.target.value })}
+                />
+                <div className="flex items-end">
+                  <Button onClick={handleGenerateCodes} loading={busyPlan === 'codes'} className="w-full">
+                    توليد الكروت
+                  </Button>
+                </div>
+              </div>
+
+              {generatedBatch && (
+                <div className="border border-emerald-200 bg-emerald-50 rounded-lg p-3 mb-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                    <span className="text-xs font-bold text-emerald-800">
+                      تم توليد {generatedBatch.codes.length} كوداً في الدفعة {generatedBatch.batch_label} — تظهر مرة واحدة فقط، احفظها الآن
+                    </span>
+                    <Button size="sm" variant="secondary" onClick={handleCopyCodes}>
+                      <Copy className="w-4 h-4" />
+                      نسخ
+                    </Button>
+                  </div>
+                  <pre className="text-[11px] font-mono whitespace-pre-wrap max-h-40 overflow-auto bg-pure/70 rounded p-2">
+                    {generatedBatch.codes.join('\n')}
+                  </pre>
+                </div>
+              )}
+
+              <h3 className="text-sm font-semibold text-royal-deep mb-2">الكروت المولّدة</h3>
+              {activationCodes.length === 0 ? (
+                <p className="text-sm text-muted">لم يتم توليد أي كرت بعد.</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="min-w-full text-sm">
+                    <thead className="bg-ivory text-royal-deep/70">
+                      <tr>
+                        <th className="text-right px-3 py-2">#</th>
+                        <th className="text-right px-3 py-2">الرمز</th>
+                        <th className="text-right px-3 py-2">النوع</th>
+                        <th className="text-right px-3 py-2">الدفعة</th>
+                        <th className="text-right px-3 py-2">الاستخدام</th>
+                        <th className="text-right px-3 py-2">الحالة</th>
+                        <th className="text-right px-3 py-2">ينتهي</th>
+                        <th className="text-right px-3 py-2">إجراء</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-royal-deep/10">
+                      {activationCodes.slice(0, 50).map(code => (
+                        <tr key={code.id}>
+                          <td className="px-3 py-2 text-royal-deep">{code.id}</td>
+                          <td className="px-3 py-2 font-mono text-royal-deep">••••-{code.code_last4}</td>
+                          <td className="px-3 py-2 text-royal-deep/70">{code.kind === 'plan' ? 'خطة' : 'دورة'}</td>
+                          <td className="px-3 py-2 text-xs text-royal-deep/70">{code.batch_label || '—'}</td>
+                          <td className="px-3 py-2 text-royal-deep/70">{code.used_count}/{code.max_uses}</td>
+                          <td className="px-3 py-2">
+                            <Badge variant={code.status === 'active' ? 'success' : code.status === 'exhausted' ? 'info' : 'danger'}>
+                              {code.status === 'active' ? 'فعال' : code.status === 'exhausted' ? 'مستنفد' : 'معطّل'}
+                            </Badge>
+                          </td>
+                          <td className="px-3 py-2 text-royal-deep/70">{formatDate(code.expires_at)}</td>
+                          <td className="px-3 py-2">
+                            {code.status === 'active' && (
+                              <Button
+                                size="sm"
+                                variant="danger"
+                                loading={busyPlan === `code-${code.id}`}
+                                onClick={() => handleDisableCode(code)}
+                              >
+                                تعطيل
+                              </Button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </CardContent>
           </Card>
         )}

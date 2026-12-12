@@ -170,6 +170,15 @@ class Settings(BaseSettings):
         "للإدارة لتأكيد التفعيل."
     )
 
+    # Course marketplace: teachers sell courses and the platform keeps a share.
+    COURSE_PAYMENTS_ENABLED: bool = True
+    # Percentage of every paid course purchase kept by the platform (0-100).
+    PLATFORM_COMMISSION_PERCENT: int = 20
+    # Days an earning stays on hold before it can be withdrawn (refund window).
+    EARNINGS_HOLD_DAYS: int = 14
+    # Smallest payout a teacher may request.
+    MIN_PAYOUT_AMOUNT: int = 10000
+
     @field_validator("DATABASE_URL", mode="after")
     @classmethod
     def validate_database_url(cls, value: str) -> str:

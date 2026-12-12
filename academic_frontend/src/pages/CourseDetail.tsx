@@ -1,8 +1,10 @@
 ﻿import { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { coursesApi } from '../services/api';
+import { coursesApi, reviewsApi } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import type { Course, Lesson, Enrollment, LessonProgress, CourseProgressReport } from '../types/course';
+import type { PurchaseCheckout } from '../types/marketplace';
+import type { ReviewList } from '../types/review';
 import { Button } from '../components/Button';
 import { Badge } from '../components/Badge';
 import { Input } from '../components/Input';
@@ -42,6 +44,13 @@ export function CourseDetail() {
   const [progressReport, setProgressReport] = useState<CourseProgressReport | null>(null);
   const [lessonProgress, setLessonProgress] = useState<Record<number, LessonProgress>>({});
   const [enrolling, setEnrolling] = useState(false);
+  const [purchase, setPurchase] = useState<PurchaseCheckout | null>(null);
+  const [showPurchase, setShowPurchase] = useState(false);
+  const [buying, setBuying] = useState(false);
+  const [reviewList, setReviewList] = useState<ReviewList | null>(null);
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewComment, setReviewComment] = useState('');
+  const [savingReview, setSavingReview] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const lastProgressSentAt = useRef(0);
 
@@ -79,6 +88,20 @@ export function CourseDetail() {
           setProgressReport(null);
           setLessonProgress({});
         }
+        if (data.price > 0) {
+          try {
+            setPurchase(await coursesApi.getPurchase(courseId));
+          } catch {
+            setPurchase(null);
+          }
+        } else {
+          setPurchase(null);
+        }
+      }
+      try {
+        setReviewList(await reviewsApi.listCourse(courseId));
+      } catch {
+        setReviewList(null);
       }
     } catch (e: any) {
       toast.error(e.message || 'فشل تحميل الدورة');
@@ -181,6 +204,57 @@ export function CourseDetail() {
       toast.error(e.message || 'فشل التسجيل في الدورة');
     } finally {
       setEnrolling(false);
+    }
+  };
+
+  const handlePurchase = async () => {
+    try {
+      setBuying(true);
+      const checkout = await coursesApi.purchase(courseId);
+      setPurchase(checkout);
+      setShowPurchase(true);
+      toast.success(`تم إنشاء فاتورة الدفع ${checkout.invoice.number}`);
+    } catch (e: any) {
+      toast.error(e.message || 'فشل إنشاء فاتورة الشراء');
+    } finally {
+      setBuying(false);
+    }
+  };
+
+  const handleRefreshPurchase = async () => {
+    try {
+      setBuying(true);
+      const result = await coursesApi.getPurchase(courseId);
+      setPurchase(result);
+      if (result.purchase.status === 'paid') {
+        setShowPurchase(false);
+        toast.success('تم تأكيد الدفع وفتح الدورة');
+        await loadCourse();
+      } else {
+        toast('لم يصل تأكيد الدفع بعد', { icon: '⏳' });
+      }
+    } catch (e: any) {
+      toast.error(e.message || 'تعذر تحديث حالة الدفع');
+    } finally {
+      setBuying(false);
+    }
+  };
+
+  const handleSubmitReview = async () => {
+    if (!enrollment) {
+      toast.error('سجّل في الدورة قبل التقييم');
+      return;
+    }
+    try {
+      setSavingReview(true);
+      await reviewsApi.createCourse(courseId, reviewRating, reviewComment.trim() || undefined);
+      toast.success('تم حفظ تقييمك');
+      setReviewComment('');
+      setReviewList(await reviewsApi.listCourse(courseId));
+    } catch (e: any) {
+      toast.error(e.message || 'تعذر حفظ التقييم');
+    } finally {
+      setSavingReview(false);
     }
   };
 
@@ -333,9 +407,20 @@ export function CourseDetail() {
 
             <div className="flex items-center gap-2 flex-wrap">
               {!canManage && course.is_published && !enrollment && (
-                <Button size="sm" variant="gold" onClick={handleEnroll} loading={enrolling}>
-                  التسجيل في الدورة
-                </Button>
+                course.price > 0 ? (
+                  <Button
+                    size="sm"
+                    variant="gold"
+                    onClick={() => (purchase ? setShowPurchase(true) : handlePurchase())}
+                    loading={buying}
+                  >
+                    {purchase ? 'متابعة الدفع' : `شراء الدورة · ${course.price} د.ع`}
+                  </Button>
+                ) : (
+                  <Button size="sm" variant="gold" onClick={handleEnroll} loading={enrolling}>
+                    التسجيل في الدورة
+                  </Button>
+                )
               )}
               {!canManage && enrollment && (
                 <div className="w-40 bg-pure/10 border border-pure/15 rounded-xl px-2.5 py-1.5">
@@ -543,6 +628,70 @@ export function CourseDetail() {
               </div>
             </div>
 
+            <div className="bg-pure rounded-3xl border border-royal-deep/10 shadow-card-clean p-6 mt-4">
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="font-black text-royal-deep font-display">تقييمات الطلاب</h3>
+                <span className="text-sm font-bold text-gold-dark">
+                  ★ {reviewList?.average_rating ?? 0}
+                  <span className="text-muted font-normal"> ({reviewList?.ratings_count ?? 0})</span>
+                </span>
+              </div>
+
+              {!reviewList || reviewList.items.length === 0 ? (
+                <p className="text-sm text-muted">لا توجد تقييمات بعد.</p>
+              ) : (
+                <div className="space-y-3">
+                  {reviewList.items.map(review => (
+                    <div key={review.id} className="rounded-2xl bg-ivory/70 border border-royal-deep/10 p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-bold text-royal-deep">
+                          {review.full_name || review.username || `#${review.user_id}`}
+                        </span>
+                        <span className="text-gold-dark text-xs tracking-tight">
+                          {'★'.repeat(review.rating)}{'☆'.repeat(5 - review.rating)}
+                        </span>
+                      </div>
+                      {review.comment && (
+                        <p className="text-sm text-muted mt-1 leading-relaxed">{review.comment}</p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {enrollment && !canManage && (
+                <div className="mt-4 border-t border-royal-deep/10 pt-4 space-y-3">
+                  <div className="flex items-center gap-1">
+                    {[1, 2, 3, 4, 5].map(value => (
+                      <button
+                        key={value}
+                        type="button"
+                        onClick={() => setReviewRating(value)}
+                        className={`text-2xl leading-none transition-colors ${
+                          value <= reviewRating ? 'text-gold-dark' : 'text-royal-deep/20'
+                        }`}
+                        aria-label={`${value} نجوم`}
+                      >
+                        ★
+                      </button>
+                    ))}
+                  </div>
+                  <textarea
+                    rows={3}
+                    placeholder="اكتب رأيك في الدورة (اختياري)"
+                    value={reviewComment}
+                    onChange={event => setReviewComment(event.target.value)}
+                    className="w-full px-4 py-2.5 bg-pure border border-royal-deep/15 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-royal/30 focus:border-royal"
+                  />
+                  <div className="flex justify-end">
+                    <Button size="sm" onClick={handleSubmitReview} loading={savingReview}>
+                      حفظ التقييم
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
+
             {progressReport && !canManage && (
               <div className="bg-pure rounded-3xl border border-royal-deep/10 shadow-card-clean p-6 mt-4">
                 <div className="flex items-center justify-between mb-4">
@@ -673,6 +822,48 @@ export function CourseDetail() {
             </Button>
           </div>
         </div>
+      </Modal>
+
+      <Modal
+        isOpen={showPurchase && purchase !== null}
+        onClose={() => setShowPurchase(false)}
+        title="إتمام شراء الدورة"
+        description="حوّل المبلغ ثم انتظر تأكيد الإدارة أو بوابة الدفع"
+      >
+        {purchase && (
+          <div className="space-y-4 text-sm">
+            <div className="rounded-2xl bg-ivory border border-royal-deep/10 p-4 space-y-2">
+              <div className="flex justify-between gap-3">
+                <span className="text-muted">رقم الفاتورة</span>
+                <span className="font-mono font-bold text-royal-deep">{purchase.invoice.number}</span>
+              </div>
+              <div className="flex justify-between gap-3">
+                <span className="text-muted">المبلغ</span>
+                <span className="font-bold text-gold-dark">
+                  {purchase.invoice.amount} {purchase.invoice.currency}
+                </span>
+              </div>
+              <div className="flex justify-between gap-3 items-center">
+                <span className="text-muted">الحالة</span>
+                <Badge variant={purchase.purchase.status === 'paid' ? 'success' : 'warning'}>
+                  {purchase.purchase.status === 'paid' ? 'مدفوع' : 'بانتظار الدفع'}
+                </Badge>
+              </div>
+            </div>
+            <p className="text-muted leading-relaxed">{purchase.instructions}</p>
+            {purchase.checkout_url && (
+              <a href={purchase.checkout_url} target="_blank" rel="noreferrer" className="text-royal underline">
+                فتح صفحة الدفع
+              </a>
+            )}
+            <div className="flex flex-wrap gap-2 justify-end">
+              <Button variant="secondary" onClick={() => setShowPurchase(false)}>إغلاق</Button>
+              <Button onClick={handleRefreshPurchase} loading={buying}>
+                تحققت من الدفع — تحديث الحالة
+              </Button>
+            </div>
+          </div>
+        )}
       </Modal>
     </div>
   );

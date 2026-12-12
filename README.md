@@ -72,6 +72,27 @@
 - **لوحة إدارة**: ملخص الإيرادات، الفواتير المعلقة مع زر تأكيد، وتمديد الاشتراكات (B2B/عروض)
 - صفحة `/billing` في الواجهة: الخطة الحالية، أشرطة الاستهلاك، بطاقات الخطط، سجل الفواتير، وأدوات الإدارة للمدير
 
+### 10. سوق الدورات وأرباح المعلمين (Marketplace)
+- **بيع الدورات**: الدورة ذات `price > 0` لا تُفتح بالتسجيل إلا بعد شراء مدفوع — `POST /courses/{id}/purchase` ينشئ فاتورة `pending`، و`POST /courses/{id}/enroll` يعيد **402** قبل الدفع
+- **تحصيل موحّد**: تأكيد الإدارة للفاتورة أو webhook البوابة يفعّل الشراء تلقائياً: تسجيل الطالب + فتح الدورة (عملية idempotent لا تتكرر عند إعادة التأكيد)
+- **تقسيم الأرباح**: كل عملية شراء تُسجَّل في دفتر `teacher_earnings` مع لقطة من النسبة (`PLATFORM_COMMISSION_PERCENT`، افتراضياً 20%) والمبلغ الصافي للمعلم
+- **فترة حجز** (`EARNINGS_HOLD_DAYS`) قبل أن يصبح الربح قابلاً للسحب، حمايةً لفترة الاسترداد
+- **السحب**: المعلم يطلب سحب رصيده (`POST /teacher/payouts`) والإدارة تعتمد/ترفض/تحوّل — والرصيد محسوب من الدفتر لا مخزَّن في عمود
+- **الاسترداد**: `POST /billing/admin/invoices/{id}/refund` يعكس الربح ويغلق وصول الطالب
+- الواجهة: زر الشراء وإتمام الدفع في صفحة الدورة، وقسم «أرباحي» في لوحة المعلم، وإدارة السحب في صفحة الفوترة للمدير
+
+### 11. كروت التفعيل (أكواد الاشتراك)
+- **توليد دفعات** من الإدارة: كروت لتفعيل خطة (مع مدة اختيارية) أو لفتح دورة واحدة، مع قيمة الكرت وحد استخدام وتاريخ انتهاء
+- **تخزين آمن**: يُخزَّن هاش الكود (SHA-256) وآخر 4 خانات فقط؛ النص الكامل يظهر مرة واحدة عند التوليد
+- **`POST /billing/redeem`**: يفعّل الاشتراك أو الدورة ويوزّع حصة الأستاذ تلقائياً (لأن المبلغ قُبض نقداً من المكتب)، مع منع الاستخدام المكرر والمنتهي والمعطّل والمحدود المحاولات
+- إدارة الكروت: عرض بالدفعة والحالة، تعطيل كرت، وتصدير النص عند التوليد
+
+### 12. التقييمات والمراجعات
+- تقييم الدورات (1-5 نجوم + تعليق) **للطلاب المسجّلين فقط**، ومراجعة واحدة لكل طالب قابلة للتعديل
+- تقييم الأساتذة لمن درس عندهم فعلاً، مع ملف عام لكل أستاذ ومتوسط تقييمه
+- متوسط التقييم وعدده يُخزَّنان على الدورة لفرز القوائم، ويُحدَّثان تلقائياً
+- إدارة المحتوى: إخفاء/إظهار أي مراجعة بسبب موثّق دون حذفها
+
 ---
 
 ## بنية المشروع (المدمجة)
@@ -346,6 +367,24 @@ docker compose up -d backend worker        # أو: --scale worker=3
 | `GET` | `/api/v1/billing/admin/invoices` | كل الفواتير (مدير) |
 | `POST` | `/api/v1/billing/admin/invoices/{id}/confirm` | تأكيد الدفع وتفعيل الاشتراك (مدير) |
 | `POST` | `/api/v1/billing/admin/subscriptions/{id}/extend` | تمديد اشتراك بعدد أيام (مدير) |
+| `POST` | `/api/v1/billing/admin/invoices/{id}/refund` | استرداد شراء دورة وعكس أرباح المعلم (مدير) |
+| `GET` | `/api/v1/billing/admin/payouts` | طلبات سحب الأرباح (مدير) |
+| `POST` | `/api/v1/billing/admin/payouts/{id}/approve` | اعتماد طلب سحب (مدير) |
+| `POST` | `/api/v1/billing/admin/payouts/{id}/reject` | رفض طلب سحب (مدير) |
+| `POST` | `/api/v1/billing/admin/payouts/{id}/mark-paid` | تأكيد تحويل مبلغ السحب (مدير) |
+| `GET` | `/api/v1/teacher/earnings` | دفتر أرباح المعلم |
+| `GET` | `/api/v1/teacher/earnings/summary` | ملخص الأرباح والرصيد المتاح |
+| `GET/POST` | `/api/v1/teacher/payouts` | سجل طلبات السحب / طلب سحب جديد |
+| `POST` | `/api/v1/billing/redeem` | تفعيل كود اشتراك أو دورة |
+| `POST` | `/api/v1/billing/admin/codes/batch` | توليد دفعة أكواد (مدير) |
+| `GET` | `/api/v1/billing/admin/codes` | عرض الأكواد المولّدة (مدير) |
+| `POST` | `/api/v1/billing/admin/codes/{id}/disable` | تعطيل كود (مدير) |
+| `GET/POST` | `/api/v1/courses/{id}/reviews` | عرض تقييمات الدورة / إضافة تقييم (المسجّلون) |
+| `PATCH/DELETE` | `/api/v1/reviews/{id}` | تعديل/حذف تقييمي |
+| `GET/POST` | `/api/v1/teachers/{id}/reviews` | مراجعات الأستاذ / إضافة مراجعة |
+| `GET` | `/api/v1/teachers/{id}` | ملف الأستاذ العام ومتوسط تقييمه |
+| `GET` | `/api/v1/admin/reviews` | كل المراجعات (مدير) |
+| `POST` | `/api/v1/admin/reviews/{target}/{id}/hide` | إخفاء مراجعة بسبب (مدير) |
 | `GET` | `/api/v1/notifications` | إشعارات المستخدم + عدد غير المقروء |
 | `GET` | `/api/v1/notifications/unread-count` | عدّاد الجرس |
 | `POST` | `/api/v1/notifications/{id}/read` | تعليم إشعار كمقروء |
@@ -367,7 +406,9 @@ docker compose up -d backend worker        # أو: --scale worker=3
 | `PATCH/DELETE` | `/api/v1/courses/{id}` | تعديل/حذف (مالك أو مدير) |
 | `POST` | `/api/v1/courses/{id}/lessons/{lesson_id}/video` | رفع فيديو مسجل للدرس (مالك الدورة أو مدير) |
 | `GET` | `/api/v1/courses/{id}/lessons` | دروس الدورة |
-| `POST` | `/api/v1/courses/{id}/enroll` | التسجيل في الدورة |
+| `POST` | `/api/v1/courses/{id}/enroll` | التسجيل في الدورة (المدفوعة تتطلب شراءً) |
+| `POST` | `/api/v1/courses/{id}/purchase` | بدء/استئناف دفع ثمن الدورة |
+| `GET` | `/api/v1/courses/{id}/purchase` | حالة شراء الدورة الحالية |
 | `GET` | `/api/v1/courses/{id}/progress` | تقدم المستخدم الحالي |
 | `GET` | `/api/v1/courses/{id}/report` | تقرير تقدم الطالب في الدورة |
 | `GET` | `/api/v1/courses/{id}/enrollments` | تقدم طلاب الدورة (المالك أو المدير) |
@@ -432,6 +473,11 @@ alembic revision --autogenerate -m "describe change"
 | `0005_content_review` | حالة مراجعة المحتوى: `review_status`, `reviewed_by`, `reviewed_at`, `review_note`, `ai_content_data` |
 | `0006_billing` | جداول `plans`, `subscriptions`, `invoices`, `usage_counters`, `payment_events` |
 | `0007_notifications` | جدول `notifications` + فهرس العدّاد غير المقروء |
+| `0008_handwritten_grading` | جداول التصحيح اليدوي للملازم المكتوبة بخط اليد |
+| `0009_student_chat` | رسائل المحادثة، اعتراضات الطالب، وحقول المصدر على التسليمات |
+| `0010_course_marketplace` | `course_purchases`, `teacher_earnings`, `payouts` (بيع الدورات وحصة المنصة) |
+| `0011_activation_codes` | `activation_codes`, `code_redemptions` (كروت التفعيل) |
+| `0012_reviews` | `course_reviews`, `instructor_reviews` + متوسط التقييم على الدورات |
 
 ---
 

@@ -24,6 +24,11 @@ from app.schemas.billing import (
     UsageSummary,
     WebhookResponse,
 )
+from app.schemas.marketplace import (
+    PayoutDecisionRequest,
+    PayoutResponse,
+)
+from app.services.marketplace_service import MarketplaceService
 from app.services.payment_gateway import WebhookSignatureError, get_gateway
 from app.services.subscription_service import SubscriptionService, current_period
 from app.services.notification_service import NotificationService, TYPE_SUBSCRIPTION
@@ -226,13 +231,15 @@ async def admin_confirm_invoice(
     current_user: Optional[User] = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Confirm a manual transfer and activate the subscription."""
+    """Confirm a manual transfer and activate the subscription (or course purchase)."""
     _require_admin(current_user)
     service = SubscriptionService(db)
     invoice = service.get_invoice(invoice_id)
     if invoice is None:
         raise HTTPException(status_code=404, detail="Invoice not found")
     if invoice.status == InvoiceStatus.PAID:
+        # Idempotent: a retried confirmation still completes a pending purchase.
+        MarketplaceService(db).fulfill_invoice(invoice)
         return InvoiceResponse.model_validate(invoice)
 
     invoice = service.mark_invoice_paid(
@@ -240,6 +247,7 @@ async def admin_confirm_invoice(
         provider_ref=data.provider_ref,
         payment_method=data.payment_method or "manual_transfer",
     )
+    MarketplaceService(db).fulfill_invoice(invoice)
     service.log_event(
         provider=invoice.provider,
         event_type="invoice.confirmed",
@@ -248,17 +256,103 @@ async def admin_confirm_invoice(
         external_id=data.provider_ref,
         invoice=invoice,
     )
-    NotificationService(db).create(
-        user_id=invoice.user_id,
-        type=TYPE_SUBSCRIPTION,
-        title="تم تفعيل اشتراكك",
-        body=(
-            f"تم تأكيد الفاتورة {invoice.number} وتفعيل خطة "
-            f"«{invoice.plan.name if invoice.plan else 'الاشتراك'}»."
-        ),
-        link="/billing",
+    if invoice.subscription is not None:
+        NotificationService(db).create(
+            user_id=invoice.user_id,
+            type=TYPE_SUBSCRIPTION,
+            title="تم تفعيل اشتراكك",
+            body=(
+                f"تم تأكيد الفاتورة {invoice.number} وتفعيل خطة "
+                f"«{invoice.plan.name if invoice.plan else 'الاشتراك'}»."
+            ),
+            link="/billing",
+        )
+    return InvoiceResponse.model_validate(invoice)
+
+
+@router.post("/admin/invoices/{invoice_id}/refund", response_model=InvoiceResponse)
+async def admin_refund_invoice(
+    invoice_id: int,
+    current_user: Optional[User] = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Refund a paid course purchase and reverse the teacher earning."""
+    admin = _require_admin(current_user)
+    service = SubscriptionService(db)
+    invoice = service.get_invoice(invoice_id)
+    if invoice is None:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    MarketplaceService(db).refund_invoice(invoice)
+    service.log_event(
+        provider=invoice.provider,
+        event_type="invoice.refunded",
+        accepted=True,
+        payload=json.dumps({"by": admin.id}, ensure_ascii=False),
+        invoice=invoice,
     )
     return InvoiceResponse.model_validate(invoice)
+
+
+@router.get("/admin/payouts", response_model=List[PayoutResponse])
+async def admin_list_payouts(
+    status: Optional[str] = None,
+    current_user: Optional[User] = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """All teacher payout requests, optionally filtered by status (admin only)."""
+    _require_admin(current_user)
+    return [
+        PayoutResponse.model_validate(row)
+        for row in MarketplaceService(db).list_payouts(status=status)
+    ]
+
+
+def _process_payout(db: Session, payout_id: int, admin: User, action: str, data: PayoutDecisionRequest) -> PayoutResponse:
+    marketplace = MarketplaceService(db)
+    payout = marketplace.get_payout(payout_id)
+    if payout is None:
+        raise HTTPException(status_code=404, detail="Payout not found")
+    payout = marketplace.process_payout(
+        payout,
+        admin,
+        action,
+        reference=data.reference,
+        note=data.note,
+    )
+    return PayoutResponse.model_validate(payout)
+
+
+@router.post("/admin/payouts/{payout_id}/approve", response_model=PayoutResponse)
+async def admin_approve_payout(
+    payout_id: int,
+    data: PayoutDecisionRequest,
+    current_user: Optional[User] = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    admin = _require_admin(current_user)
+    return _process_payout(db, payout_id, admin, "approve", data)
+
+
+@router.post("/admin/payouts/{payout_id}/reject", response_model=PayoutResponse)
+async def admin_reject_payout(
+    payout_id: int,
+    data: PayoutDecisionRequest,
+    current_user: Optional[User] = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    admin = _require_admin(current_user)
+    return _process_payout(db, payout_id, admin, "reject", data)
+
+
+@router.post("/admin/payouts/{payout_id}/mark-paid", response_model=PayoutResponse)
+async def admin_mark_payout_paid(
+    payout_id: int,
+    data: PayoutDecisionRequest,
+    current_user: Optional[User] = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    admin = _require_admin(current_user)
+    return _process_payout(db, payout_id, admin, "mark-paid", data)
 
 
 @router.post("/admin/subscriptions/{subscription_id}/extend", response_model=AdminSubscriptionResponse)
@@ -327,6 +421,8 @@ async def payment_webhook(
                 provider_ref=event.external_id,
                 payment_method="gateway",
             )
+        # Idempotent: a retried callback never duplicates enrollment or earnings.
+        MarketplaceService(db).fulfill_invoice(invoice)
     elif event.event_type in {"invoice.failed", "payment.failed"}:
         invoice.status = InvoiceStatus.FAILED
         db.commit()

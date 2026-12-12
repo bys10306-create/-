@@ -22,6 +22,8 @@ TYPE_COURSE_COMPLETED = "course.completed"
 TYPE_PARENT_LINK = "parent.link"
 TYPE_CONTENT_REVIEW = "content.review"
 TYPE_SUBSCRIPTION = "subscription"
+TYPE_MARKETPLACE = "marketplace"
+TYPE_PAYOUT = "payout"
 TYPE_SYSTEM = "system"
 
 
