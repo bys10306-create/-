@@ -8,6 +8,11 @@ import type { ChatMessage, ChatPaperOption, GradingStatus, HandwrittenStudentRes
 import type {
   AnswerResult,
   ImportResult,
+  MockExamAnswer,
+  MockExamCreate,
+  MockExamReport,
+  MockExamSession,
+  MockExamSummary,
   Question,
   QuestionCreate,
   StudentStats,
@@ -535,6 +540,26 @@ export const questionBankApi = {
   },
   myStats: async (): Promise<StudentStats> => {
     const response = await api.get<StudentStats>('/question-bank/me/stats', { headers: authHeaders() });
+    return response.data;
+  },
+  startMockExam: async (data: MockExamCreate): Promise<MockExamSession> => {
+    const response = await api.post<MockExamSession>('/question-bank/mock-exams', data, { headers: authHeaders() });
+    return response.data;
+  },
+  listMockExams: async (): Promise<MockExamSummary[]> => {
+    const response = await api.get<MockExamSummary[]>('/question-bank/mock-exams', { headers: authHeaders() });
+    return response.data;
+  },
+  getMockExam: async (id: number): Promise<MockExamSession> => {
+    const response = await api.get<MockExamSession>(`/question-bank/mock-exams/${id}`, { headers: authHeaders() });
+    return response.data;
+  },
+  submitMockExam: async (id: number, answers: MockExamAnswer[]): Promise<MockExamReport> => {
+    const response = await api.post<MockExamReport>(`/question-bank/mock-exams/${id}/submit`, { answers }, { headers: authHeaders() });
+    return response.data;
+  },
+  getMockExamReport: async (id: number): Promise<MockExamReport> => {
+    const response = await api.get<MockExamReport>(`/question-bank/mock-exams/${id}/report`, { headers: authHeaders() });
     return response.data;
   },
 };

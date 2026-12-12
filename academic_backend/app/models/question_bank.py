@@ -93,3 +93,29 @@ class QuestionAttempt(Base):
         Index("ix_question_attempts_user_id_id", "user_id", "id"),
         Index("ix_question_attempts_question_id", "question_id"),
     )
+
+
+class PracticeExam(Base):
+    """A timed mock exam: the questions are frozen at start time."""
+
+    __tablename__ = "practice_exams"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    subject = Column(String(100), nullable=True)
+    chapter = Column(String(255), nullable=True)
+    difficulty = Column(String(10), nullable=True)
+    question_count = Column(Integer, nullable=False, default=0)
+    duration_minutes = Column(Integer, nullable=False, default=30)
+    question_ids = Column(JSON, nullable=False)
+    status = Column(String(20), nullable=False, default="in_progress")
+    score = Column(Integer, nullable=False, default=0)
+    total = Column(Integer, nullable=False, default=0)
+    results = Column(JSON, nullable=True)
+    started_at = Column(DateTime(timezone=True), server_default=func.now())
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    submitted_at = Column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        Index("ix_practice_exams_user_id_id", "user_id", "id"),
+    )

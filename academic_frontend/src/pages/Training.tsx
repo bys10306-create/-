@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { AppHeader } from '../components/AppHeader';
 import { Badge } from '../components/Badge';
 import { Button } from '../components/Button';
@@ -22,6 +23,7 @@ const DIFFICULTY_LABELS: Record<string, string> = {
 
 /** Student practice on ministry questions with instant grading. */
 export function Training() {
+  const navigate = useNavigate();
   const [subjects, setSubjects] = useState<SubjectSummary[]>([]);
   const [subject, setSubject] = useState('');
   const [question, setQuestion] = useState<TrainingQuestion | null>(null);
@@ -126,6 +128,12 @@ export function Training() {
                 </div>
               </div>
             )}
+            <button
+              onClick={() => navigate('/mock-exam')}
+              className="px-3 py-1.5 rounded-xl bg-gold/90 hover:bg-gold text-royal-deep text-[11px] font-extrabold transition shrink-0"
+            >
+              محاكي الامتحان ←
+            </button>
           </div>
         </section>
 

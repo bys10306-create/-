@@ -148,3 +148,72 @@ class StudentStats(BaseModel):
     correct: int
     accuracy: float
     weak_topics: List[WeakTopic] = []
+
+
+# ---------------------------------------------------------------- Mock exams
+class MockExamCreate(BaseModel):
+    subject: Optional[str] = None
+    chapter: Optional[str] = None
+    difficulty: Optional[Difficulty] = None
+    question_count: int = Field(10, ge=1, le=50)
+    duration_minutes: int = Field(30, ge=1, le=180)
+
+
+class MockExamSession(BaseModel):
+    id: int
+    status: str
+    subject: Optional[str] = None
+    chapter: Optional[str] = None
+    difficulty: Optional[str] = None
+    duration_minutes: int
+    question_count: int
+    started_at: Optional[datetime] = None
+    expires_at: datetime
+    seconds_left: int
+    questions: List[TrainingQuestion] = []
+
+
+class MockExamAnswer(BaseModel):
+    question_id: int
+    answer: Any = None
+
+
+class MockExamSubmit(BaseModel):
+    answers: List[MockExamAnswer] = []
+
+
+class MockExamReportItem(BaseModel):
+    question_id: int
+    subject: str
+    chapter: Optional[str] = None
+    question_text: str
+    options: Optional[List[str]] = None
+    correct_answer: Any = None
+    explanation: Optional[str] = None
+    student_answer: Any = None
+    is_correct: bool
+    score: float
+    feedback: Optional[str] = None
+    graded_by: Optional[str] = None
+
+
+class MockExamReport(BaseModel):
+    id: int
+    status: str
+    score: int
+    total: int
+    percentage: float
+    submitted_at: Optional[datetime] = None
+    items: List[MockExamReportItem] = []
+
+
+class MockExamSummary(BaseModel):
+    id: int
+    subject: Optional[str] = None
+    status: str
+    score: int
+    total: int
+    percentage: float
+    duration_minutes: int
+    started_at: Optional[datetime] = None
+    submitted_at: Optional[datetime] = None

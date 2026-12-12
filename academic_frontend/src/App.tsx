@@ -15,6 +15,7 @@ import { Exams } from './pages/Exams';
 import { Chat } from './pages/Chat';
 import { Reviews } from './pages/Reviews';
 import { Training } from './pages/Training';
+import { MockExam } from './pages/MockExam';
 import { QuestionBankManage } from './pages/QuestionBankManage';
 import { useAuth } from './context/AuthContext';
 
@@ -72,6 +73,10 @@ function App() {
       <Route
         path="/train"
         element={<ProtectedRoute><Training /></ProtectedRoute>}
+      />
+      <Route
+        path="/mock-exam"
+        element={<ProtectedRoute><MockExam /></ProtectedRoute>}
       />
       <Route
         path="/question-bank"

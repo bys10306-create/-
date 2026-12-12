@@ -98,3 +98,69 @@ export interface ImportResult {
   skipped: number;
   errors: ImportRowError[];
 }
+
+// ---------------------------------------------------------------- Mock exams
+export interface MockExamCreate {
+  subject?: string;
+  chapter?: string;
+  difficulty?: Difficulty;
+  question_count?: number;
+  duration_minutes?: number;
+}
+
+export interface MockExamSession {
+  id: number;
+  status: 'in_progress' | 'submitted' | 'expired';
+  subject?: string | null;
+  chapter?: string | null;
+  difficulty?: string | null;
+  duration_minutes: number;
+  question_count: number;
+  started_at?: string | null;
+  expires_at: string;
+  seconds_left: number;
+  questions: TrainingQuestion[];
+}
+
+export interface MockExamAnswer {
+  question_id: number;
+  answer: unknown;
+}
+
+export interface MockExamReportItem {
+  question_id: number;
+  subject: string;
+  chapter?: string | null;
+  question_type: QuestionType;
+  question_text: string;
+  options?: string[] | null;
+  correct_answer?: unknown;
+  explanation?: string | null;
+  student_answer?: unknown;
+  is_correct: boolean;
+  score: number;
+  feedback?: string | null;
+  graded_by?: string | null;
+}
+
+export interface MockExamReport {
+  id: number;
+  status: 'submitted' | 'expired';
+  score: number;
+  total: number;
+  percentage: number;
+  submitted_at?: string | null;
+  items: MockExamReportItem[];
+}
+
+export interface MockExamSummary {
+  id: number;
+  subject?: string | null;
+  status: string;
+  score: number;
+  total: number;
+  percentage: number;
+  duration_minutes: number;
+  started_at?: string | null;
+  submitted_at?: string | null;
+}

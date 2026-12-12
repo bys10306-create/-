@@ -4,7 +4,7 @@ import csv
 import io
 import json
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, List, Optional, Tuple
 
 from sqlalchemy import case, func
@@ -16,6 +16,7 @@ from app.models.question_bank import (
     QUESTION_STATUS_PENDING,
     QUESTION_STATUS_REJECTED,
     QUESTION_TYPES,
+    PracticeExam,
     Question,
     QuestionAttempt,
 )
@@ -360,3 +361,136 @@ class QuestionBankService:
             SubjectSummary(subject=subject, approved=v["approved"], pending=v["pending"])
             for subject, v in sorted(buckets.items())
         ]
+
+    # --------------------------------------------------------------- Mock exams
+    @staticmethod
+    def _as_utc(value: Optional[datetime]) -> Optional[datetime]:
+        """SQLite returns naive datetimes; treat them as UTC consistently."""
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)
+
+    def mock_exam_questions(self, exam: PracticeExam) -> List[Question]:
+        ids = [int(item) for item in (exam.question_ids or [])]
+        if not ids:
+            return []
+        found = {question.id: question for question in self.db.query(Question).filter(Question.id.in_(ids)).all()}
+        return [found[question_id] for question_id in ids if question_id in found]
+
+    def create_mock_exam(
+        self,
+        user: User,
+        *,
+        subject: Optional[str] = None,
+        chapter: Optional[str] = None,
+        difficulty: Optional[str] = None,
+        question_count: int = 10,
+        duration_minutes: int = 30,
+    ) -> PracticeExam:
+        query = self.db.query(Question).filter(Question.status == QUESTION_STATUS_APPROVED)
+        if subject:
+            query = query.filter(Question.subject == subject)
+        if chapter:
+            query = query.filter(Question.chapter == chapter)
+        if difficulty:
+            query = query.filter(Question.difficulty == difficulty)
+        picked = query.order_by(func.random()).limit(question_count).all()
+        if not picked:
+            raise ValueError("No approved questions for this filter yet")
+        exam = PracticeExam(
+            user_id=user.id,
+            subject=subject,
+            chapter=chapter,
+            difficulty=difficulty,
+            question_count=len(picked),
+            duration_minutes=duration_minutes,
+            question_ids=[question.id for question in picked],
+            status="in_progress",
+            expires_at=datetime.now(timezone.utc) + timedelta(minutes=duration_minutes),
+        )
+        self.db.add(exam)
+        self.db.commit()
+        self.db.refresh(exam)
+        return exam
+
+    def get_mock_exam(self, user: User, exam_id: int) -> PracticeExam:
+        exam = self.db.query(PracticeExam).filter(PracticeExam.id == exam_id).first()
+        if exam is None:
+            raise LookupError("Mock exam not found")
+        if exam.user_id != user.id and user.role != "admin":
+            raise PermissionError("You do not have access to this mock exam")
+        return exam
+
+    def mock_exam_seconds_left(self, exam: PracticeExam) -> int:
+        expires = self._as_utc(exam.expires_at)
+        if expires is None:
+            return 0
+        return max(0, int((expires - datetime.now(timezone.utc)).total_seconds()))
+
+    def submit_mock_exam(self, exam: PracticeExam, user: User, answers: dict) -> dict:
+        """Grade a submitted exam and return the report payload."""
+        if exam.status != "in_progress":
+            raise ValueError("Mock exam was already submitted")
+        items = []
+        score = 0
+        questions = self.mock_exam_questions(exam)
+        for question in questions:
+            answer = answers.get(question.id)
+            is_correct, partial, graded_by, feedback = self.grade(question, answer)
+            if answer is not None and answer != "":
+                self.db.add(QuestionAttempt(
+                    user_id=user.id,
+                    question_id=question.id,
+                    answer=answer,
+                    is_correct=is_correct,
+                    score=partial,
+                    graded_by=graded_by,
+                    feedback=feedback,
+                ))
+            if is_correct:
+                score += 1
+            items.append({
+                "question_id": question.id,
+                "subject": question.subject,
+                "chapter": question.chapter,
+                "question_type": question.question_type,
+                "question_text": question.question_text,
+                "options": question.options,
+                "correct_answer": question.correct_answer,
+                "explanation": question.explanation,
+                "student_answer": answer,
+                "is_correct": is_correct,
+                "score": partial,
+                "feedback": feedback,
+                "graded_by": graded_by,
+            })
+
+        now = datetime.now(timezone.utc)
+        expired = now > (self._as_utc(exam.expires_at) or now)
+        exam.status = "expired" if expired else "submitted"
+        exam.score = score
+        exam.total = len(items)
+        exam.results = items
+        exam.submitted_at = now
+        self.db.commit()
+        self.db.refresh(exam)
+        return {
+            "id": exam.id,
+            "status": exam.status,
+            "score": exam.score,
+            "total": exam.total,
+            "percentage": round(exam.score / exam.total * 100, 1) if exam.total else 0.0,
+            "submitted_at": exam.submitted_at,
+            "items": items,
+        }
+
+    def list_mock_exams(self, user: User) -> List[PracticeExam]:
+        return (
+            self.db.query(PracticeExam)
+            .filter(PracticeExam.user_id == user.id)
+            .order_by(PracticeExam.id.desc())
+            .limit(50)
+            .all()
+        )

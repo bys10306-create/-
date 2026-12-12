@@ -11,6 +11,11 @@ from app.schemas.question_bank import (
     AnswerRequest,
     AnswerResult,
     ImportResult,
+    MockExamCreate,
+    MockExamReport,
+    MockExamSession,
+    MockExamSubmit,
+    MockExamSummary,
     QuestionCreate,
     QuestionResponse,
     QuestionUpdate,
@@ -272,3 +277,145 @@ async def my_stats(
     user = _require_auth(current_user)
     service = QuestionBankService(db)
     return service.student_stats(user.id)
+
+
+# ---------------------------------------------------------------- Mock exams
+def _training_payload(question: Question) -> TrainingQuestion:
+    return TrainingQuestion(
+        id=question.id,
+        subject=question.subject,
+        grade_level=question.grade_level,
+        branch=question.branch,
+        chapter=question.chapter,
+        topic=question.topic,
+        difficulty=question.difficulty,
+        question_type=question.question_type,
+        question_text=question.question_text,
+        options=question.options,
+    )
+
+
+def _session_payload(service: QuestionBankService, exam) -> MockExamSession:
+    return MockExamSession(
+        id=exam.id,
+        status=exam.status,
+        subject=exam.subject,
+        chapter=exam.chapter,
+        difficulty=exam.difficulty,
+        duration_minutes=exam.duration_minutes,
+        question_count=exam.question_count,
+        started_at=exam.started_at,
+        expires_at=exam.expires_at,
+        seconds_left=service.mock_exam_seconds_left(exam),
+        questions=[_training_payload(question) for question in service.mock_exam_questions(exam)],
+    )
+
+
+def _exam_for_user(service: QuestionBankService, exam_id: int, user: User):
+    try:
+        return service.get_mock_exam(user, exam_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+
+
+@router.post("/mock-exams", response_model=MockExamSession)
+async def start_mock_exam(
+    payload: MockExamCreate,
+    current_user: Optional[User] = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Start a timed mock exam from random approved questions."""
+    user = _require_auth(current_user)
+    service = QuestionBankService(db)
+    try:
+        exam = service.create_mock_exam(
+            user,
+            subject=payload.subject,
+            chapter=payload.chapter,
+            difficulty=payload.difficulty.value if payload.difficulty else None,
+            question_count=payload.question_count,
+            duration_minutes=payload.duration_minutes,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    return _session_payload(service, exam)
+
+
+@router.get("/mock-exams", response_model=List[MockExamSummary])
+async def list_mock_exams(
+    current_user: Optional[User] = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    user = _require_auth(current_user)
+    service = QuestionBankService(db)
+    return [
+        MockExamSummary(
+            id=exam.id,
+            subject=exam.subject,
+            status=exam.status,
+            score=exam.score,
+            total=exam.total,
+            percentage=round(exam.score / exam.total * 100, 1) if exam.total else 0.0,
+            duration_minutes=exam.duration_minutes,
+            started_at=exam.started_at,
+            submitted_at=exam.submitted_at,
+        )
+        for exam in service.list_mock_exams(user)
+    ]
+
+
+@router.get("/mock-exams/{exam_id}", response_model=MockExamSession)
+async def get_mock_exam(
+    exam_id: int,
+    current_user: Optional[User] = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Resume an in-progress exam (questions are served without answers)."""
+    user = _require_auth(current_user)
+    service = QuestionBankService(db)
+    exam = _exam_for_user(service, exam_id, user)
+    return _session_payload(service, exam)
+
+
+@router.post("/mock-exams/{exam_id}/submit", response_model=MockExamReport)
+async def submit_mock_exam(
+    exam_id: int,
+    payload: MockExamSubmit,
+    current_user: Optional[User] = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Submit answers once; the timed report is stored and returned."""
+    user = _require_auth(current_user)
+    service = QuestionBankService(db)
+    exam = _exam_for_user(service, exam_id, user)
+    answers = {item.question_id: item.answer for item in payload.answers}
+    try:
+        report = service.submit_mock_exam(exam, user, answers)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    return MockExamReport(**report)
+
+
+@router.get("/mock-exams/{exam_id}/report", response_model=MockExamReport)
+async def get_mock_exam_report(
+    exam_id: int,
+    current_user: Optional[User] = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Review a submitted exam after the fact."""
+    user = _require_auth(current_user)
+    service = QuestionBankService(db)
+    exam = _exam_for_user(service, exam_id, user)
+    if exam.status == "in_progress" or exam.results is None:
+        raise HTTPException(status_code=409, detail="Mock exam is not submitted yet")
+    return MockExamReport(
+        id=exam.id,
+        status=exam.status,
+        score=exam.score,
+        total=exam.total,
+        percentage=round(exam.score / exam.total * 100, 1) if exam.total else 0.0,
+        submitted_at=exam.submitted_at,
+        items=exam.results,
+    )

@@ -234,6 +234,106 @@ def test_question_bank_workflow():
     print("[OK] Edit and delete respect ownership")
 
 
+def test_mock_exam_workflow():
+    from datetime import datetime, timedelta, timezone
+
+    from app.core.database import SessionLocal
+    from app.models.question_bank import PracticeExam
+
+    teacher = register("teacher")
+    student = register("student")
+    other = register("student")
+    admin = create_admin()
+
+    # Three approved questions in a dedicated subject.
+    created: dict = {}
+    for index in range(3):
+        question = create_question(
+            teacher["headers"],
+            subject="اختبار_المحاكي",
+            chapter=f"فصل {index + 1}",
+            question_text=f"سؤال المحاكي رقم {index + 1}",
+            options=["أ", "ب", "ج", "د"],
+            correct_answer=index % 4,
+        )
+        client.post(f"/api/v1/question-bank/questions/{question['id']}/approve", json={}, headers=admin["headers"])
+        created[question["id"]] = index % 4
+
+    # Start a 2-question, 30-minute exam.
+    resp = client.post("/api/v1/question-bank/mock-exams", json={
+        "subject": "اختبار_المحاكي", "question_count": 2, "duration_minutes": 30,
+    }, headers=student["headers"])
+    assert resp.status_code == 200, resp.text
+    exam = resp.json()
+    exam_id = exam["id"]
+    assert exam["status"] == "in_progress"
+    assert len(exam["questions"]) == 2
+    assert exam["seconds_left"] > 0
+    assert all("correct_answer" not in question for question in exam["questions"])
+    print(f"[OK] Started mock exam id={exam_id} with {len(exam['questions'])} questions")
+
+    # Someone else cannot read it.
+    resp = client.get(f"/api/v1/question-bank/mock-exams/{exam_id}", headers=other["headers"])
+    assert resp.status_code == 403, resp.text
+    print("[OK] Mock exam is private to its owner (403)")
+
+    # Answer the first correctly and the second wrongly.
+    first, second = exam["questions"][0], exam["questions"][1]
+    answers = [
+        {"question_id": first["id"], "answer": created[first["id"]]},
+        {"question_id": second["id"], "answer": (created[second["id"]] + 1) % 4},
+    ]
+    resp = client.post(f"/api/v1/question-bank/mock-exams/{exam_id}/submit", json={"answers": answers},
+                       headers=student["headers"])
+    assert resp.status_code == 200, resp.text
+    report = resp.json()
+    assert report["score"] == 1 and report["total"] == 2 and report["percentage"] == 50.0, report
+    assert report["status"] == "submitted"
+    assert all(item["correct_answer"] is not None for item in report["items"])
+    print("[OK] Submitted exam graded 1/2 with full review data")
+
+    # Cannot submit twice.
+    resp = client.post(f"/api/v1/question-bank/mock-exams/{exam_id}/submit", json={"answers": []},
+                       headers=student["headers"])
+    assert resp.status_code == 409
+    print("[OK] Double submission rejected (409)")
+
+    # The stored report is retrievable.
+    resp = client.get(f"/api/v1/question-bank/mock-exams/{exam_id}/report", headers=student["headers"])
+    assert resp.status_code == 200 and resp.json()["score"] == 1
+    print("[OK] Stored report retrieved")
+
+    # History list.
+    resp = client.get("/api/v1/question-bank/mock-exams", headers=student["headers"])
+    assert resp.status_code == 200
+    assert any(item["id"] == exam_id for item in resp.json())
+    print("[OK] Exam appears in the student's history")
+
+    # Expired exams still accept the final submission but are marked expired.
+    resp = client.post("/api/v1/question-bank/mock-exams", json={
+        "subject": "اختبار_المحاكي", "question_count": 1, "duration_minutes": 1,
+    }, headers=student["headers"])
+    late_id = resp.json()["id"]
+    session = SessionLocal()
+    try:
+        row = session.query(PracticeExam).filter(PracticeExam.id == late_id).first()
+        row.expires_at = datetime.now(timezone.utc) - timedelta(minutes=5)
+        session.commit()
+    finally:
+        session.close()
+    resp = client.post(f"/api/v1/question-bank/mock-exams/{late_id}/submit", json={"answers": []},
+                       headers=student["headers"])
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["status"] == "expired", resp.json()
+    print("[OK] Late submission is graded and marked expired")
+
+    # Attempts feed the student's stats as well.
+    resp = client.get("/api/v1/question-bank/me/stats", headers=student["headers"])
+    assert resp.json()["attempts"] >= 2
+    print("[OK] Mock exam answers count towards student stats")
+
+
 if __name__ == "__main__":
     test_question_bank_workflow()
+    test_mock_exam_workflow()
     print("\nAll question bank tests passed.")
