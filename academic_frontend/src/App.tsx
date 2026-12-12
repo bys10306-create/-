@@ -14,6 +14,8 @@ import { Features } from './pages/Features';
 import { Exams } from './pages/Exams';
 import { Chat } from './pages/Chat';
 import { Reviews } from './pages/Reviews';
+import { Training } from './pages/Training';
+import { QuestionBankManage } from './pages/QuestionBankManage';
 import { useAuth } from './context/AuthContext';
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
@@ -66,6 +68,14 @@ function App() {
       <Route
         path="/exams"
         element={<ProtectedRoute><Exams /></ProtectedRoute>}
+      />
+      <Route
+        path="/train"
+        element={<ProtectedRoute><Training /></ProtectedRoute>}
+      />
+      <Route
+        path="/question-bank"
+        element={<TeacherRoute><QuestionBankManage /></TeacherRoute>}
       />
       <Route
         path="/features"

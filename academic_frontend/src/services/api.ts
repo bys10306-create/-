@@ -6,6 +6,15 @@ import type { AppNotification, NotificationList } from '../types/notification';
 import type { SearchResults } from '../types/search';
 import type { ChatMessage, ChatPaperOption, GradingStatus, HandwrittenStudentResult, HandwrittenSubmission } from '../types/handwritten';
 import type {
+  AnswerResult,
+  ImportResult,
+  Question,
+  QuestionCreate,
+  StudentStats,
+  SubjectSummary,
+  TrainingQuestion,
+} from '../types/question-bank';
+import type {
   AdminSubscription,
   BillingSummary,
   Checkout,
@@ -467,6 +476,65 @@ export const chatApi = {
   },
   resolve: async (submissionId: number, scores: Record<string, number>, note?: string): Promise<HandwrittenSubmission> => {
     const response = await api.post<HandwrittenSubmission>(`/chat/objections/${submissionId}/resolve`, { scores, note }, { headers: authHeaders() });
+    return response.data;
+  },
+};
+
+export const questionBankApi = {
+  list: async (params?: {
+    subject?: string; chapter?: string; year?: number; difficulty?: string;
+    question_type?: string; status?: string; search?: string; skip?: number; limit?: number;
+  }): Promise<Question[]> => {
+    const response = await api.get<Question[]>('/question-bank/questions', { params, headers: authHeaders() });
+    return response.data;
+  },
+  get: async (id: number): Promise<Question> => {
+    const response = await api.get<Question>(`/question-bank/questions/${id}`, { headers: authHeaders() });
+    return response.data;
+  },
+  create: async (data: QuestionCreate): Promise<Question> => {
+    const response = await api.post<Question>('/question-bank/questions', data, { headers: authHeaders() });
+    return response.data;
+  },
+  update: async (id: number, data: Partial<QuestionCreate>): Promise<Question> => {
+    const response = await api.patch<Question>(`/question-bank/questions/${id}`, data, { headers: authHeaders() });
+    return response.data;
+  },
+  remove: async (id: number): Promise<void> => {
+    await api.delete(`/question-bank/questions/${id}`, { headers: authHeaders() });
+  },
+  importCsv: async (file: File): Promise<ImportResult> => {
+    const formData = new FormData();
+    formData.append('file', file);
+    const response = await api.post<ImportResult>('/question-bank/questions/import', formData, {
+      headers: { 'Content-Type': 'multipart/form-data', ...authHeaders() },
+    });
+    return response.data;
+  },
+  approve: async (id: number, note?: string): Promise<Question> => {
+    const response = await api.post<Question>(`/question-bank/questions/${id}/approve`, { note: note || null }, { headers: authHeaders() });
+    return response.data;
+  },
+  reject: async (id: number, note?: string): Promise<Question> => {
+    const response = await api.post<Question>(`/question-bank/questions/${id}/reject`, { note: note || null }, { headers: authHeaders() });
+    return response.data;
+  },
+  subjects: async (includePending = false): Promise<SubjectSummary[]> => {
+    const response = await api.get<SubjectSummary[]>('/question-bank/subjects', {
+      params: { include_pending: includePending }, headers: authHeaders(),
+    });
+    return response.data;
+  },
+  train: async (params?: { subject?: string; chapter?: string; difficulty?: string }): Promise<TrainingQuestion> => {
+    const response = await api.get<TrainingQuestion>('/question-bank/train', { params, headers: authHeaders() });
+    return response.data;
+  },
+  answer: async (id: number, answer: unknown): Promise<AnswerResult> => {
+    const response = await api.post<AnswerResult>(`/question-bank/train/${id}/answer`, { answer }, { headers: authHeaders() });
+    return response.data;
+  },
+  myStats: async (): Promise<StudentStats> => {
+    const response = await api.get<StudentStats>('/question-bank/me/stats', { headers: authHeaders() });
     return response.data;
   },
 };

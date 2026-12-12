@@ -5,7 +5,9 @@ import { NotificationBell } from './NotificationBell';
 import { GlobalSearch } from './GlobalSearch';
 import {
   BarChart3,
+  BrainCircuit,
   Flag,
+  ListChecks,
   MessageCircle,
   BookOpen,
   CreditCard,
@@ -33,6 +35,8 @@ export type NavKey =
   | 'papers'
   | 'courses'
   | 'exams'
+  | 'train'
+  | 'question-bank'
   | 'features'
   | 'billing'
   | 'teacher'
@@ -113,12 +117,16 @@ export function AppHeader({ active, children, hideBottomNav = false }: AppHeader
         { key: 'courses', label: 'الدورات', href: '/courses', icon: BookOpen },
         { key: 'papers', label: 'الملازم الذكية', href: '/papers', icon: FileText },
         { key: 'exams', label: 'بنك الاختبارات', href: '/exams', icon: PlaySquare },
+        { key: 'train', label: 'التدريب الوزاري', shortLabel: 'التدريب', href: '/train', icon: BrainCircuit },
         ...(isTeacher
           ? [{ key: 'teacher' as NavKey, label: 'لوحة الأستاذ', href: '/teacher', icon: BarChart3 }]
           : [{ key: 'chat' as NavKey, label: 'دردشة التصحيح', shortLabel: 'الدردشة', href: '/chat', icon: MessageCircle }]),
         { key: 'features', label: 'الميزات', href: '/features', icon: Cpu },
         ...(isTeacher
-          ? [{ key: 'reviews' as NavKey, label: 'اعتراضات الطلاب', shortLabel: 'الاعتراضات', href: '/reviews', icon: Flag }]
+          ? [
+              { key: 'reviews' as NavKey, label: 'اعتراضات الطلاب', shortLabel: 'الاعتراضات', href: '/reviews', icon: Flag },
+              { key: 'question-bank' as NavKey, label: 'بنك الأسئلة', href: '/question-bank', icon: ListChecks },
+            ]
           : []),
       ];
 

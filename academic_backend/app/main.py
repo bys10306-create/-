@@ -8,7 +8,7 @@ import os
 
 from app.core.config import settings
 from app.core.database import init_db, check_database_connection, SessionLocal
-from app.api.routers import exam_papers, auth, courses, parents, billing, notifications, search, media, grading, chat
+from app.api.routers import exam_papers, auth, courses, parents, billing, notifications, search, media, grading, chat, question_bank
 from app.services.processing_tasks import cancel_background_tasks, queue_info
 from app.services.ai_service import ai_service
 from app.services.subscription_service import SubscriptionService
@@ -55,6 +55,7 @@ app.include_router(notifications.router, prefix=settings.API_V1_PREFIX)
 app.include_router(search.router, prefix=settings.API_V1_PREFIX)
 app.include_router(grading.router, prefix=settings.API_V1_PREFIX)
 app.include_router(chat.router, prefix=settings.API_V1_PREFIX)
+app.include_router(question_bank.router, prefix=settings.API_V1_PREFIX)
 
 # Frontend built assets (dist folder). Production containers point
 # FRONTEND_DIST_DIR at the assets copied into the image.
