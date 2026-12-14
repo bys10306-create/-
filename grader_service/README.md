@@ -53,6 +53,26 @@ python -m venv .venv
 - `python -m scripts.try_local paper.jpg --question "..." --rubric rubric.json` تجربة بدون سيرفر (سؤال واحد).
 - `python -m scripts.try_local paper.jpg --questions questions.json` تجربة لعدة أسئلة (نفس بنية `questions` أعلاه).
 - `python -m scripts.eval_wer result.json teacher.txt` يقيس WER ودقة كل نوع كلمات لضبط `CONF_THRESHOLD`.
+- `python scripts/load_curriculum.py book.pdf` يحوّل كتاباً منهجياً إلى نص يستخدمه التصحيح مرجعاً.
+- `python scripts/evaluate_confidence.py --cache eval_cache` يبني عتبة المراجعة من قياسات فعلية (`calibration.json`).
+- `python scripts/export_training_data.py --db jobs.db --out training.jsonl` يصدّر نتائج التصحيح لبيانات تدريب.
+
+## مزوّد الذكاء (قابل للتبديل)
+أي خدمة متوافقة مع OpenAI عبر `LLM_BASE_URL` و`LLM_API_KEY` و`LLM_MODEL`:
+llama.cpp محلي، أو خدمة مجانية مثل Gemini (واجهته المتوافقة) أو Groq أو OpenRouter.
+
+## تحسينات قراءة الخط
+- **جولة تحقق ثانية** (`READ_VERIFY_PASS`): تعيد فحص القراءة على الصورة وتصلح الأخطاء الواضحة فقط.
+- **اتساق ذاتي** (`READ_SELF_CHECK`): قراءة ثانية مستقلة عند الشك؛ الاختلاف يُعلَّم للمراجعة لا يُحسم.
+- **تكبير الكلمات المشكوكة** (`READ_ZOOM`): قصّ منطقة الكلمة من الصورة وإعادة قراءتها مكبّرة.
+- **تحسين الصورة** (`READ_ENHANCE`): تباين تلقائي وتكبير الخطوط الصغيرة.
+- **قراءة نصفين** عند قطع المخرجات، مع إعادة ترقيم وإزالة التكرار.
+- الكلمات غير المؤكدة تظهر `??كلمة??` وتُعاد في `stats.uncertain_words` مع موقعها وسبب الشك.
+
+## التشغيل والحماية
+- `RATE_LIMIT_PER_MINUTE` (افتراضي 60): حد طلبات لكل IP، و`/health` مستثنى. عند التجاوز: `429` مع `Retry-After`.
+- `LLM_CACHE=true`: تخزين استجابات النموذج محلياً (نفس الطلب لا يُدفع مرتين).
+- `PRICE_INPUT_PER_M` / `PRICE_OUTPUT_PER_M`: لحساب كلفة كل مهمة بالدولار داخل `usage` في النتيجة.
 
 ## قبل الإنتاج
 - استبدل BackgroundTasks بطابور (Celery/RQ) والـ SQLite بـ PostgreSQL.

@@ -2,16 +2,18 @@ import hashlib
 import hmac
 import io
 import json
+import threading
 import time
 from contextlib import asynccontextmanager
 from urllib.parse import urlparse
 
 import httpx
 from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
+from fastapi.responses import JSONResponse
 from PIL import Image
 from pydantic import ValidationError
 
-from . import config, grader, jobs
+from . import config, grader, jobs, llm
 from .schemas import GradeRequest, RegradeRequest
 
 
@@ -22,6 +24,38 @@ async def lifespan(_):
 
 
 app = FastAPI(title="AI Handwriting Grader", version="0.2.0", lifespan=lifespan)
+
+
+# ---- حد الطلبات لكل عنوان IP (حماية أمام المفتاح عند النشر) ----
+_rate_lock = threading.Lock()
+_rate_hits: dict = {}
+
+
+def _client_key(request) -> str:
+    forwarded = request.headers.get("x-forwarded-for", "")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
+
+
+@app.middleware("http")
+async def rate_limit(request, call_next):
+    limit = config.RATE_LIMIT_PER_MINUTE
+    if limit > 0 and request.url.path != "/health":
+        key = _client_key(request)
+        now = time.monotonic()
+        with _rate_lock:
+            hits = [stamp for stamp in _rate_hits.get(key, []) if now - stamp < 60]
+            if len(hits) >= limit:
+                retry = max(1, int(60 - (now - hits[0])))
+                return JSONResponse(
+                    {"detail": "too many requests"},
+                    status_code=429,
+                    headers={"Retry-After": str(retry)},
+                )
+            hits.append(now)
+            _rate_hits[key] = hits
+    return await call_next(request)
 
 
 def require_key(x_api_key: str = Header(default="")):
@@ -64,9 +98,12 @@ def send_webhook(url: str, payload: dict):
 def _run(jid: str, kind: str, external_id: str, callback_url: str | None, work):
     jobs.update(jid, "processing")
     base = {"job_id": jid, "external_id": external_id, "kind": kind}
+    llm.reset_usage()
     try:
         result = work().model_dump()
         result["kind"] = kind
+        # كم كلّفت هذه المهمة من توكنات (وكلفتها بالدولار إن حُددت الأسعار).
+        result["usage"] = llm.take_usage()
         jobs.update(jid, "done", result=result)
         payload = {**base, "status": "done", "result": result}
     except Exception as e:  # noqa: BLE001

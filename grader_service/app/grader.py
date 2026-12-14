@@ -2,7 +2,10 @@
 التصحيح حسب المعايير. هنا فقط تظهر الإجابة النموذجية.
 الدرجة النهائية تُحسب في الكود وليس في النموذج.
 """
-from . import config, llm, reader, segment, verify
+import json
+import os
+
+from . import calibration, config, curriculum, llm, reader, segment, verify
 from .schemas import (
     SCIENCE_SUBJECTS,
     CriterionResult,
@@ -23,6 +26,8 @@ SYSTEM = """أنت مصحّح امتحانات موضوعي وصارم ومنص�
    depends_on_uncertain=true لذلك المعيار.
 4) الدرجة لكل معيار بين 0 وحدّه الأعلى (يجوز كسور). اشرح السبب باختصار واذكر الدليل من نص الطالب.
 5) الإجابة النموذجية مرجع للمعنى وليست النص الوحيد المقبول؛ الصياغة المختلفة الصحيحة تُقبل.
+6) المقتطفات المنهجية مرجع للفهم والمصطلحات فقط: لا تنسخ منها إجابة لم يكتبها الطالب،
+   ولا تعتبرها نصه. استخدمها لتفهم إن كانت صياغة الطالب صحيحة بأي شكل.
 """
 
 SUBJECT_GUIDE = {
@@ -44,6 +49,12 @@ USER = """السؤال:
 معايير التصحيح:
 {rubric}
 
+أمثلة تصحيح معتمدة (للمعايرة فقط):
+{examples}
+
+مقتطفات من المنهج الدراسي (مرجع لفهم المصطلحات والصيغ فقط، ليست نص الطالب):
+{curriculum}
+
 نص إجابة الطالب (كما قُرئ من الورقة):
 <<<
 {answer}
@@ -55,9 +66,96 @@ USER = """السؤال:
 "feedback":"ملاحظات موجّهة للطالب في 2-3 جمل"}}
 """
 
+VERIFY_SCORES = """أنت مراجع تصحيح. بعض معايير هذا السؤال أخذت صفراً، والصفر قد يكون ظلماً للطالب.
+السؤال: {question}
+نص إجابة الطالب:
+<<<
+{answer}
+>>>
+المعايير ودرجاتها الأولى:
+{rubric}
+
+راجع فقط المعايير التي درجتها صفر: هل يستحق الطالب أكثر من صفر وفق المعايير ونص إجابته؟
+- لا ترفع درجة بلا دليل مقتبس من نص الطالب في evidence.
+- لا تتجاوز الحد الأعلى للمعيار.
+- إن كان الصفر عادلاً فأعد 0.
+
+أخرج JSON فقط:
+{{"criteria":[{{"id":"...","score":0.0,"justification":"...","evidence":"اقتباس من نص الطالب"}}]}}
+"""
+
+
+def _format_examples(question: QuestionSpec) -> str:
+    """Approved grading examples (few-shot) from an optional JSON file."""
+    path = config.GRADING_EXAMPLES_PATH
+    if not os.path.exists(path):
+        return "(لا توجد أمثلة)"
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError):
+        return "(لا توجد أمثلة)"
+    examples = data if isinstance(data, list) else (data.get("examples") or [])
+    selected = [
+        example for example in examples
+        if isinstance(example, dict) and example.get("subject") in (None, "", question.subject)
+    ][: config.GRADING_EXAMPLES_MAX]
+    if not selected:
+        return "(لا توجد أمثلة)"
+    blocks = []
+    for example in selected:
+        criteria = "\n".join(
+            f"  - [{c.get('id')}] {c.get('score')}: {c.get('justification', '')}"
+            for c in example.get("criteria", []) if isinstance(c, dict)
+        )
+        blocks.append(
+            f"سؤال: {example.get('question', '')}\n"
+            f"إجابة الطالب: {example.get('answer', '')}\n"
+            f"الدرجات:\n{criteria}\n"
+            f"ملاحظة: {example.get('feedback', '')}"
+        )
+    return "\n\n".join(blocks)
+
 
 def _is_science(q: QuestionSpec) -> bool:
     return (q.subject or "") in SCIENCE_SUBJECTS
+
+
+def _verify_scores(q: QuestionSpec, answer: str, results: list, reasons: list) -> None:
+    """جولة مراجعة للدرجات الصفرية فقط: ظلم الطالب أخطر من تساهله."""
+    if not any(result.score == 0 for result in results):
+        return
+    rubric_txt = "\n".join(
+        f"- [{r.id}] (حدها الأعلى {r.max_points}) درجتها الأولى: {r.score}" for r in results
+    )
+    prompt = VERIFY_SCORES.format(
+        question=q.text,
+        answer=answer.replace("<<<", "‹‹‹").replace(">>>", "›››"),
+        rubric=rubric_txt,
+    )
+    try:
+        out = llm.ask_json([{"type": "text", "text": prompt}], max_tokens=1200, system=SYSTEM)
+    except Exception:
+        return
+    changes = out.get("criteria") if isinstance(out, dict) else None
+    by_id = {result.id: result for result in results}
+    for change in changes or []:
+        if not isinstance(change, dict):
+            continue
+        target = by_id.get(str(change.get("id")))
+        if target is None or target.score != 0:
+            continue
+        try:
+            score = float(change.get("score", 0))
+        except (TypeError, ValueError):
+            continue
+        evidence = str(change.get("evidence", "")).strip()
+        # لا نرفع الصفر إلا بدليل مقتبس وداخل الحد الأعلى.
+        if 0 < score <= target.max_points and evidence:
+            target.score = round(score, 2)
+            target.justification = str(change.get("justification") or target.justification)
+            target.evidence = evidence
+            reasons.append(f"رُفعت درجة المعيار {target.id} بعد المراجعة الثانية")
 
 
 def grade_question(q: QuestionSpec, lines: list[Line]) -> QuestionResult:
@@ -82,11 +180,17 @@ def grade_question(q: QuestionSpec, lines: list[Line]) -> QuestionResult:
     guide = SUBJECT_GUIDE.get(q.subject or "", "")
     if q.expected_answer:
         guide += "\nاستخرج الجواب النهائي الذي كتبه الطالب في final_answer كما هو، ولا تحسبه بنفسك."
+    excerpts = curriculum.retrieve(f"{q.text} {q.model_answer or ''}", k=3)
+    curriculum_txt = "\n\n".join(
+        f"[{excerpt['source']}]\n{excerpt['text']}" for excerpt in excerpts
+    ) or "(غير متوفر)"
     prompt = USER.format(
         question=q.text,
         subject_guide=guide,
         model_answer=q.model_answer or "(غير متوفرة)",
         rubric=rubric_txt,
+        examples=_format_examples(q),
+        curriculum=curriculum_txt,
         # لا يستطيع الطالب إغلاق حدود نصه بكتابة >>> ثم إضافة "تعليمات".
         answer=answer.replace("<<<", "‹‹‹").replace(">>>", "›››"),
     )
@@ -115,6 +219,9 @@ def grade_question(q: QuestionSpec, lines: list[Line]) -> QuestionResult:
             id=c.id, score=round(score, 2), max_points=c.max_points,
             justification=str(r.get("justification", "")),
             evidence=str(r.get("evidence", "")), depends_on_uncertain=dep))
+
+    if config.GRADE_VERIFY:
+        _verify_scores(q, answer, results, reasons)
 
     if st["uncertain_ratio"] > config.REVIEW_UNCERTAIN_RATIO:
         reasons.append(f"نسبة الكلمات غير المؤكدة مرتفعة ({st['uncertain_ratio']:.0%})")
@@ -174,9 +281,17 @@ def grade(req: GradeRequest, lines: list[Line], segmentation: str = "single") ->
 
 
 def run_pipeline(req: GradeRequest, images: list[bytes]) -> GradeResult:
-    threshold = config.CONF_THRESHOLD if req.confidence_threshold is None else req.confidence_threshold
+    # العتبة المعايرة من قياسات فعلية إن وُجدت، وإلا الافتراضية.
+    threshold = (
+        calibration.threshold(config.CONF_THRESHOLD)
+        if req.confidence_threshold is None
+        else req.confidence_threshold
+    )
     lines = reader.read_pages(images, req.language)          # لا إجابة نموذجية هنا
     lines = reader.resolve_uncertain(lines, threshold)       # ولا هنا
+    if config.READ_ZOOM:
+        # الكلمات التي بقيت غير واضحة: أعِد قراءتها مكبّرة.
+        lines = reader.zoom_uncertain(lines, images, threshold)
     lines, method = segment.assign(lines, req.questions)     # ولا هنا (نص الأسئلة فقط)
     return grade(req, lines, method)
 

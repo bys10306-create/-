@@ -72,6 +72,8 @@ class Word(BaseModel):
     original_read: Optional[str] = None
     alternatives: list[str] = []
     inference_reason: Optional[str] = None
+    # إحداثيات الكلمة في الصورة [ymin, xmin, ymax, xmax] على مقياس 0-1000.
+    box: Optional[list[float]] = None
 
 
 class Line(BaseModel):

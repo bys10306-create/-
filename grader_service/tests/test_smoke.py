@@ -129,3 +129,21 @@ def test_regrade_endpoint_signs_webhook(client, monkeypatch):
 
 def test_regrade_requires_key(client):
     assert client.post("/regrade", json={}).status_code == 401
+
+
+def test_rate_limit_blocks_after_quota(client, monkeypatch):
+    from app import main as main_module
+
+    monkeypatch.setattr(config, "RATE_LIMIT_PER_MINUTE", 2)
+    main_module._rate_hits.clear()
+
+    first = client.get("/grade/x", headers={"X-API-Key": "k"})
+    second = client.get("/grade/x", headers={"X-API-Key": "k"})
+    assert first.status_code != 429 and second.status_code != 429
+
+    blocked = client.get("/grade/x", headers={"X-API-Key": "k"})
+    assert blocked.status_code == 429
+    assert blocked.headers.get("Retry-After")
+
+    # فحص الصحة لا يُحجب حتى بعد تجاوز الحد.
+    assert client.get("/health").status_code == 200
