@@ -50,6 +50,9 @@ READ_PROMPT_ALT = """اقرأ هذه الصفحة المكتوبة بخط الي
 {"lines":[{"line_no":1,"words":[{"text":"...","confidence":0.9,"alternatives":[]}]}]}
 """
 
+ORIENTATION_PROMPT = """انظر إلى الصورة: هل النص المكتوب فيها معكوس أفقياً (كأنها صورة في مرآة)؟
+أجب بكلمة واحدة فقط: معكوس أو طبيعي."""
+
 RESOLVE_PROMPT = """سطر من ورقة طالب مكتوبة بخط اليد، فيه كلمات غير واضحة محدّدة بأرقام مثل [[1]].
 السطر السابق: {prev}
 السطر: {line}
@@ -374,7 +377,36 @@ def _merge_half_reads(parts: list[list[Line]]) -> list[Line]:
     return merged
 
 
+def _flip_horizontal(raw: bytes) -> bytes:
+    img = Image.open(io.BytesIO(raw)).convert("RGB")
+    buffer = io.BytesIO()
+    img.transpose(Image.FLIP_LEFT_RIGHT).save(buffer, "JPEG", quality=92)
+    return buffer.getvalue()
+
+
+def _auto_orient(raw: bytes) -> bytes:
+    """اكتشف الانعكاس الأفقي بسؤال صغير واقلبه قبل القراءة.
+
+    ورقة مصوّرة من مرآة (أو صورة مقلوبة) تُقرأ كل كلماتها كغامضة؛
+    سؤال من كلمتين أرخص بكثير من إعادة قراءة كاملة.
+    """
+    if not config.READ_AUTO_ORIENT:
+        return raw
+    try:
+        answer = llm.ask(
+            [prepare_image(raw), {"type": "text", "text": ORIENTATION_PROMPT}],
+            max_tokens=8,
+        )
+    except Exception:
+        return raw  # فحص اختياري: فشله لا يمنع القراءة
+    text = str(answer).strip()
+    if "معكوس" in text and "طبيعي" not in text:
+        return _flip_horizontal(raw)
+    return raw
+
+
 def _read_page(raw: bytes, page: int, lang: str) -> list[Line]:
+    raw = _auto_orient(raw)
     try:
         lines = _read_page_once(raw, page, lang)
     except (llm.TruncatedOutput, llm.EmptyResponse):

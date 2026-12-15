@@ -15,6 +15,8 @@ REVIEW_UNCERTAIN_RATIO = float(os.getenv("REVIEW_UNCERTAIN_RATIO", "0.15"))
 CALIBRATION_PATH = os.getenv("CALIBRATION_PATH", "calibration.json")
 # قراءة ثانية مستقلة للصفحات التي فيها كلمات غير واثقة: الاختلاف يعني شكاً حقيقياً.
 READ_SELF_CHECK = os.getenv("READ_SELF_CHECK", "true").lower() not in {"0", "false", "no"}
+# فحص اتجاه الصورة قبل القراءة: صورة معكوسة أفقياً تُقلب تلقائياً (يفعّل من .env).
+READ_AUTO_ORIENT = os.getenv("READ_AUTO_ORIENT", "false").lower() in {"1", "true", "yes"}
 # إعادة قراءة الكلمات المشكوك فيها من قصاصة مكبّرة حول موقعها.
 READ_ZOOM = os.getenv("READ_ZOOM", "true").lower() not in {"0", "false", "no"}
 READ_ZOOM_MAX_WORDS = int(os.getenv("READ_ZOOM_MAX_WORDS", "5"))

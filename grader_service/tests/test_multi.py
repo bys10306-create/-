@@ -424,6 +424,44 @@ def test_parse_json_takes_first_object_and_ignores_extra_data():
         llm.parse_json("لا يوجد كائن هنا")
 
 
+def test_mirrored_page_is_flipped_before_reading(monkeypatch):
+    monkeypatch.setattr(config, "READ_AUTO_ORIENT", True)
+    monkeypatch.setattr(config, "READ_VERIFY_PASS", False)
+    monkeypatch.setattr(config, "READ_SELF_CHECK", False)
+    flipped = []
+    monkeypatch.setattr(grader.reader, "_flip_horizontal", lambda raw: flipped.append(1) or raw)
+
+    def fake_ask(content, max_tokens=4000, system=None):
+        text = content[-1]["text"]
+        if "معكوس" in text and "طبيعي" in text:  # سؤال الاتجاه
+            return "معكوس"
+        return json.dumps({"lines": [
+            {"line_no": 1, "words": [{"text": "ok", "confidence": 0.9}]}]}, ensure_ascii=False)
+
+    monkeypatch.setattr(llm, "ask", fake_ask)
+    grader.reader.read_pages([png()])
+    assert flipped, "mirrored page must be flipped before reading"
+
+
+def test_normal_page_is_not_flipped(monkeypatch):
+    monkeypatch.setattr(config, "READ_AUTO_ORIENT", True)
+    monkeypatch.setattr(config, "READ_VERIFY_PASS", False)
+    monkeypatch.setattr(config, "READ_SELF_CHECK", False)
+    flipped = []
+    monkeypatch.setattr(grader.reader, "_flip_horizontal", lambda raw: flipped.append(1) or raw)
+
+    def fake_ask(content, max_tokens=4000, system=None):
+        text = content[-1]["text"]
+        if "معكوس" in text and "طبيعي" in text:
+            return "طبيعي"
+        return json.dumps({"lines": [
+            {"line_no": 1, "words": [{"text": "ok", "confidence": 0.9}]}]}, ensure_ascii=False)
+
+    monkeypatch.setattr(llm, "ask", fake_ask)
+    grader.reader.read_pages([png()])
+    assert not flipped
+
+
 # ---- v0.4: جولة التحقق الثانية على الصورة ----
 
 
