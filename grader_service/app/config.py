@@ -30,6 +30,8 @@ PRICE_OUTPUT_PER_M = float(os.getenv("PRICE_OUTPUT_PER_M", "0"))
 LLM_CACHE = os.getenv("LLM_CACHE", "false").lower() in {"1", "true", "yes"}
 # حد الطلبات لكل عنوان IP في الدقيقة (0 = معطّل). /health مستثنى دائماً.
 RATE_LIMIT_PER_MINUTE = int(os.getenv("RATE_LIMIT_PER_MINUTE", "60"))
+# حد إخراج القراءة لكل استدعاء (يُضبط أقل على المزوّدات ذات سقف رموز ضيق).
+READ_MAX_TOKENS = int(os.getenv("READ_MAX_TOKENS", "12000"))
 # جولة تحقق ثانية بعد القراءة: تعيد فحص الصورة وتصحح ما تراه خطأ واضحاً.
 # تكلّف استدعاءً إضافياً لكل صفحة لكنها ترفع الدقة، ويمكن إيقافها بـ 0.
 READ_VERIFY_PASS = os.getenv("READ_VERIFY_PASS", "true").lower() not in {"0", "false", "no"}

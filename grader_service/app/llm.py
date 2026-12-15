@@ -93,6 +93,10 @@ class TruncatedOutput(RuntimeError):
     """النموذج توقّف عند max_tokens؛ إعادة المحاولة بنفس الطلب لن تفيد."""
 
 
+class EmptyResponse(RuntimeError):
+    """النموذج أعاد رداً فارغاً؛ إعادة الطلب نفسه لن تفيد."""
+
+
 def _openai_content(content):
     """Convert internal blocks (text/image) to OpenAI chat content parts."""
     if isinstance(content, str):
@@ -155,7 +159,10 @@ def _response_text(data: dict, max_tokens: int) -> str:
     choice = choices[0]
     if choice.get("finish_reason") == "length":
         raise TruncatedOutput(f"model output truncated at max_tokens={max_tokens}")
-    return _message_text(choice.get("message") or {})
+    text = _message_text(choice.get("message") or {})
+    if not text.strip():
+        raise EmptyResponse("model returned an empty response")
+    return text
 
 
 def ask(content, max_tokens=4000, system=None) -> str:
@@ -184,23 +191,39 @@ def ask(content, max_tokens=4000, system=None) -> str:
     except ValueError as exc:
         raise LLMError("استجابة الذكاء ليست JSON صالحاً") from exc
     _record_usage(data)
+    text = _response_text(data, max_tokens)
     _cache_save(key, data)
-    return _response_text(data, max_tokens)
+    return text
 
 
 def parse_json(text: str):
     text = re.sub(r"```(?:json)?", "", text).strip()
-    start, end = text.find("{"), text.rfind("}")
-    if start == -1 or end == -1:
+    start = text.find("{")
+    if start == -1:
         raise ValueError("no JSON object in model output")
-    return json.loads(text[start : end + 1])
+    # أول كائن JSON صالح يكفي؛ بعض النماذج تضيف نصاً أو كائناً ثانياً بعده.
+    try:
+        value, _end = json.JSONDecoder().raw_decode(text[start:])
+        return value
+    except json.JSONDecodeError:
+        end = text.rfind("}")
+        if end <= start:
+            raise
+        return json.loads(text[start:end + 1])
 
 
 def ask_json(content, max_tokens=4000, system=None, retries=1):
     last = None
-    for _ in range(retries + 1):
+    attempt_content = content
+    for attempt in range(retries + 1):
         try:
-            return parse_json(ask(content, max_tokens, system))
+            return parse_json(ask(attempt_content, max_tokens, system))
         except (ValueError, json.JSONDecodeError) as e:
             last = e
+            # تغيير بسيط في الطلب يمنع إعادة نفس الرد السيء من الذاكرة الحرفية.
+            base = content if isinstance(content, list) else [{"type": "text", "text": str(content)}]
+            attempt_content = [
+                *base,
+                {"type": "text", "text": f"[محاولة {attempt + 2}] قواعد الإخراج: أعد JSON صالحاً فقط بلا أي نص آخر."},
+            ]
     raise RuntimeError(f"model returned invalid JSON: {last}")

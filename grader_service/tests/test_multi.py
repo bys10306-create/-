@@ -346,6 +346,84 @@ def test_half_reads_remove_the_overlapping_line(monkeypatch):
     assert [ln.line_no for ln in lines] == [1, 2, 3]
 
 
+def test_empty_page_reads_halves(monkeypatch):
+    calls = []
+
+    def fake_ask(content, max_tokens=4000, system=None):
+        calls.append(1)
+        if len(calls) == 1:
+            raise llm.EmptyResponse("empty")
+        return json.dumps({"lines": [
+            {"line_no": 1, "words": [{"text": f"نصف{len(calls)}", "confidence": 0.9}]},
+        ]}, ensure_ascii=False)
+
+    monkeypatch.setattr(llm, "ask", fake_ask)
+    lines = grader.reader.read_pages([tall_png()])
+    assert len(calls) == 3, "empty full read then two halves"
+    assert [ln.line_no for ln in lines] == [1, 2]
+
+
+def test_empty_lines_fall_back_to_halves(monkeypatch):
+    monkeypatch.setattr(config, "READ_VERIFY_PASS", False)
+    monkeypatch.setattr(config, "READ_SELF_CHECK", False)
+    calls = []
+
+    def fake_ask(content, max_tokens=4000, system=None):
+        calls.append(1)
+        if len(calls) == 1:
+            return json.dumps({"lines": []}, ensure_ascii=False)
+        return json.dumps({"lines": [
+            {"line_no": 1, "words": [{"text": f"نصف{len(calls)}", "confidence": 0.9}]},
+        ]}, ensure_ascii=False)
+
+    monkeypatch.setattr(llm, "ask", fake_ask)
+    lines = grader.reader.read_pages([tall_png()])
+    assert len(calls) == 3, "empty page then two halves"
+    assert [ln.line_no for ln in lines] == [1, 2]
+    # القراءة النصفية منقوصة: الثقة مقصوصة لتُعلَّم للمراجعة.
+    assert all(w.confidence <= 0.5 for ln in lines for w in ln.words)
+
+
+def test_empty_provider_response_raises(monkeypatch):
+    class FakeResponse:
+        status_code = 200
+        text = ""
+
+        def json(self):
+            return {"choices": [{"message": {"content": ""}, "finish_reason": "stop"}],
+                    "usage": {"prompt_tokens": 1, "completion_tokens": 0}}
+
+    monkeypatch.setattr(llm.httpx, "post", lambda *args, **kwargs: FakeResponse())
+    monkeypatch.setattr(config, "LLM_CACHE", False)
+    with pytest.raises(llm.EmptyResponse):
+        llm.ask([{"type": "text", "text": "x"}])
+
+
+def test_ask_json_retry_changes_the_request(monkeypatch):
+    seen = []
+
+    def fake_ask(content, max_tokens=4000, system=None):
+        seen.append(content)
+        if len(seen) == 1:
+            return "ليست JSON"
+        return json.dumps({"ok": True})
+
+    monkeypatch.setattr(llm, "ask", fake_ask)
+    assert llm.ask_json([{"type": "text", "text": "x"}]) == {"ok": True}
+    assert len(seen) == 2
+    # المحاولة الثانية تختلف عن الأولى حتى لا تعود نفس الاستجابة السيئة من الذاكرة.
+    assert seen[1] != seen[0]
+    assert len(seen[1]) == len(seen[0]) + 1
+
+
+def test_parse_json_takes_first_object_and_ignores_extra_data():
+    assert llm.parse_json('{"a": 1}{"b": 2}') == {"a": 1}
+    assert llm.parse_json('```json\n{"a": 1}\n```') == {"a": 1}
+    assert llm.parse_json('مقدمة {"a": {"b": 2}} ثم شرح') == {"a": {"b": 2}}
+    with pytest.raises(ValueError):
+        llm.parse_json("لا يوجد كائن هنا")
+
+
 # ---- v0.4: جولة التحقق الثانية على الصورة ----
 
 

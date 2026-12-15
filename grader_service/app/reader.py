@@ -107,7 +107,7 @@ def _int(x, default: int) -> int:
 
 # صفحة كثيفة (~250 كلمة × ~30 رمزاً لكل كلمة في JSON) تقارب 8000 رمز وحدها،
 # لذلك نقرأ كل صفحة في استدعاء مستقل بدل كل الصفحات معاً.
-READ_MAX_TOKENS = 12000
+READ_MAX_TOKENS = config.READ_MAX_TOKENS
 
 
 def _list(x) -> list:
@@ -353,28 +353,49 @@ def _verify_page(raw: bytes, lines: list[Line], lang: str) -> list[Line]:
     return lines
 
 
+def _merge_half_reads(parts: list[list[Line]]) -> list[Line]:
+    """دمج قراءات الأنصاف: حذف السطر الحدّي المكرر وإعادة الترقيم.
+
+    القراءة النصفية منقوصة بطبيعتها، فتُقصّ ثقتها حتى لا تُمنح درجات
+    بثقة كاملة من نص قد يكون ناقصاً.
+    """
+    merged: list[Line] = []
+    for part in parts:
+        for line in part:
+            text = " ".join(w.text for w in line.words)
+            if merged and " ".join(w.text for w in merged[-1].words) == text:
+                continue
+            merged.append(line)
+    for index, line in enumerate(merged, start=1):
+        line.line_no = index
+        for word in line.words:
+            if word.confidence > 0.5:
+                word.confidence = 0.5
+    return merged
+
+
 def _read_page(raw: bytes, page: int, lang: str) -> list[Line]:
     try:
         lines = _read_page_once(raw, page, lang)
-    except llm.TruncatedOutput:
+    except (llm.TruncatedOutput, llm.EmptyResponse):
         # صفحة طويلة أو معقدة: اقرأها نصفين بدل إفشال الورقة كلها.
         # الطالب لا يجب أن يخسر لأن خطه كثّف النموذج.
         halves = _split_image(raw, lang)
         if not halves:
             raise
-        lines: list[Line] = []
-        for chunk in halves:
-            lines.extend(_read_page_once(chunk, page, lang))
-        # إزالة تكرار السطر الحدّي بين النصفين وإعادة الترقيم.
-        merged: list[Line] = []
-        for line in lines:
-            text = " ".join(w.text for w in line.words)
-            if merged and " ".join(w.text for w in merged[-1].words) == text:
-                continue
-            merged.append(line)
-        for index, line in enumerate(merged, start=1):
-            line.line_no = index
-        return merged
+        return _merge_half_reads([_read_page_once(chunk, page, lang) for chunk in halves])
+
+    if not lines:
+        # صفحة بلا أسطر: جرّب النصفين قبل التسليم بأنها فارغة.
+        halves = _split_image(raw, lang)
+        if halves:
+            parts = []
+            for chunk in halves:
+                try:
+                    parts.append(_read_page_once(chunk, page, lang))
+                except llm.LLMError:
+                    continue
+            lines = _merge_half_reads(parts)
 
     if config.READ_VERIFY_PASS:
         lines = _verify_page(raw, lines, lang)
