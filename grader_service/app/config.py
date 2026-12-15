@@ -34,6 +34,9 @@ LLM_CACHE = os.getenv("LLM_CACHE", "false").lower() in {"1", "true", "yes"}
 RATE_LIMIT_PER_MINUTE = int(os.getenv("RATE_LIMIT_PER_MINUTE", "60"))
 # حد إخراج القراءة لكل استدعاء (يُضبط أقل على المزوّدات ذات سقف رموز ضيق).
 READ_MAX_TOKENS = int(os.getenv("READ_MAX_TOKENS", "12000"))
+# سقف إخراج عام لأي استدعاء (0 = بلا سقف). بعض الطبقات المجانية ترفض الطلب
+# كلياً إن تجاوز max_tokens حدّها (مثل Groq: 1000 رمز إخراج في الدقيقة).
+MAX_OUTPUT_TOKENS = int(os.getenv("MAX_OUTPUT_TOKENS", "0"))
 # جولة تحقق ثانية بعد القراءة: تعيد فحص الصورة وتصحح ما تراه خطأ واضحاً.
 # تكلّف استدعاءً إضافياً لكل صفحة لكنها ترفع الدقة، ويمكن إيقافها بـ 0.
 READ_VERIFY_PASS = os.getenv("READ_VERIFY_PASS", "true").lower() not in {"0", "false", "no"}

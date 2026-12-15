@@ -310,6 +310,8 @@ def tall_png() -> bytes:
 
 
 def test_truncated_page_is_read_in_halves(monkeypatch):
+    monkeypatch.setattr(config, "READ_VERIFY_PASS", False)
+    monkeypatch.setattr(config, "READ_SELF_CHECK", False)
     calls = []
 
     def flaky(content, max_tokens=4000, system=None):
@@ -347,6 +349,8 @@ def test_half_reads_remove_the_overlapping_line(monkeypatch):
 
 
 def test_empty_page_reads_halves(monkeypatch):
+    monkeypatch.setattr(config, "READ_VERIFY_PASS", False)
+    monkeypatch.setattr(config, "READ_SELF_CHECK", False)
     calls = []
 
     def fake_ask(content, max_tokens=4000, system=None):
@@ -422,6 +426,69 @@ def test_parse_json_takes_first_object_and_ignores_extra_data():
     assert llm.parse_json('مقدمة {"a": {"b": 2}} ثم شرح') == {"a": {"b": 2}}
     with pytest.raises(ValueError):
         llm.parse_json("لا يوجد كائن هنا")
+
+
+def test_429_retry_honors_retry_after(monkeypatch):
+    class FakeResponse:
+        def __init__(self, status, headers=None):
+            self.status_code = status
+            self.headers = headers or {}
+            self.text = ""
+
+        def json(self):
+            return {"choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}]}
+
+    queue = [FakeResponse(429, {"retry-after": "5"}), FakeResponse(200)]
+    sleeps = []
+    monkeypatch.setattr(llm.httpx, "post", lambda *args, **kwargs: queue.pop(0))
+    monkeypatch.setattr(llm.time, "sleep", lambda seconds: sleeps.append(seconds))
+    monkeypatch.setattr(config, "LLM_CACHE", False)
+    assert llm.ask([{"type": "text", "text": "x"}]) == "ok"
+    assert sleeps == [5.0]
+
+
+def test_output_token_cap_is_enforced(monkeypatch):
+    captured = {}
+
+    class FakeResponse:
+        status_code = 200
+        text = ""
+
+        def json(self):
+            return {"choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}]}
+
+    def fake_post(url, json=None, headers=None, timeout=None):
+        captured["body"] = json
+        return FakeResponse()
+
+    monkeypatch.setattr(config, "MAX_OUTPUT_TOKENS", 900)
+    monkeypatch.setattr(config, "LLM_CACHE", False)
+    monkeypatch.setattr(llm.httpx, "post", fake_post)
+    llm.ask([{"type": "text", "text": "x"}], max_tokens=6000)
+    assert captured["body"]["max_tokens"] == 900
+
+
+def test_reading_splits_deeper_when_needed(monkeypatch):
+    import base64
+
+    monkeypatch.setattr(config, "READ_VERIFY_PASS", False)
+    monkeypatch.setattr(config, "READ_SELF_CHECK", False)
+    heights = []
+
+    def fake_ask(content, max_tokens=4000, system=None):
+        data = base64.b64decode(content[0]["source"]["data"])
+        height = Image.open(io.BytesIO(data)).size[1]
+        heights.append(height)
+        if height > 150:  # الصفحة الكاملة والنصفان أطول من السقف
+            raise llm.TruncatedOutput("cut")
+        return json.dumps({"lines": [
+            {"line_no": 1, "words": [{"text": f"جزء{len(heights)}", "confidence": 0.9}]},
+        ]}, ensure_ascii=False)
+
+    monkeypatch.setattr(llm, "ask", fake_ask)
+    lines = grader.reader.read_pages([tall_png()])
+    assert len(heights) == 7, "one full read, two halves, four quarters"
+    assert [ln.line_no for ln in lines] == [1, 2, 3, 4]
 
 
 def test_mirrored_page_is_flipped_before_reading(monkeypatch):

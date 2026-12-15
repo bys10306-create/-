@@ -405,29 +405,38 @@ def _auto_orient(raw: bytes) -> bytes:
     return raw
 
 
-def _read_page(raw: bytes, page: int, lang: str) -> list[Line]:
-    raw = _auto_orient(raw)
+MAX_SPLIT_DEPTH = 3  # قد تُقرأ الصفحة حتى ثمانية أجزاء عند ضيق سقف الإخراج
+
+
+def _read_with_splits(raw: bytes, page: int, lang: str, depth: int = 0) -> list[Line]:
+    """اقرأ الصفحة، وعند القطع أو الفشل قسّمها تدريجياً (نصف ثم ربع)."""
     try:
         lines = _read_page_once(raw, page, lang)
     except (llm.TruncatedOutput, llm.EmptyResponse):
-        # صفحة طويلة أو معقدة: اقرأها نصفين بدل إفشال الورقة كلها.
-        # الطالب لا يجب أن يخسر لأن خطه كثّف النموذج.
-        halves = _split_image(raw, lang)
-        if not halves:
+        if depth >= MAX_SPLIT_DEPTH:
             raise
-        return _merge_half_reads([_read_page_once(chunk, page, lang) for chunk in halves])
+        chunks = _split_image(raw, lang)
+        if not chunks:
+            raise
+        return _merge_half_reads([_read_with_splits(chunk, page, lang, depth + 1) for chunk in chunks])
 
-    if not lines:
-        # صفحة بلا أسطر: جرّب النصفين قبل التسليم بأنها فارغة.
-        halves = _split_image(raw, lang)
-        if halves:
+    if not lines and depth < MAX_SPLIT_DEPTH:
+        # صفحة بلا أسطر: جرّب الأنصاف قبل التسليم بأنها فارغة.
+        chunks = _split_image(raw, lang)
+        if chunks:
             parts = []
-            for chunk in halves:
+            for chunk in chunks:
                 try:
-                    parts.append(_read_page_once(chunk, page, lang))
+                    parts.append(_read_with_splits(chunk, page, lang, depth + 1))
                 except llm.LLMError:
                     continue
             lines = _merge_half_reads(parts)
+    return lines
+
+
+def _read_page(raw: bytes, page: int, lang: str) -> list[Line]:
+    raw = _auto_orient(raw)
+    lines = _read_with_splits(raw, page, lang)
 
     if config.READ_VERIFY_PASS:
         lines = _verify_page(raw, lines, lang)

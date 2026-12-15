@@ -131,12 +131,22 @@ def _message_text(message: dict) -> str:
 
 
 def _post_with_retries(url: str, body: dict, headers: dict):
-    """POST with retries on network errors and transient HTTP statuses."""
+    """POST with retries on network errors and transient HTTP statuses.
+
+    On 429 the provider's retry-after is honored, otherwise a short backoff.
+    """
     last_error = None
     response = None
-    for attempt in range(3):
+    for attempt in range(4):
         if attempt:
-            time.sleep(2 * attempt)
+            delay = 2 * attempt
+            if response is not None and response.status_code == 429:
+                retry_after = (getattr(response, "headers", None) or {}).get("retry-after")
+                try:
+                    delay = min(90.0, float(retry_after))
+                except (TypeError, ValueError):
+                    pass
+            time.sleep(delay)
         try:
             response = httpx.post(url, json=body, headers=headers, timeout=config.TIMEOUT)
         except httpx.HTTPError as exc:
@@ -166,6 +176,9 @@ def _response_text(data: dict, max_tokens: int) -> str:
 
 
 def ask(content, max_tokens=4000, system=None) -> str:
+    if config.MAX_OUTPUT_TOKENS and max_tokens > config.MAX_OUTPUT_TOKENS:
+        # بعض المزوّدين يرفضون الطلب كلياً إذا تجاوز max_tokens سقفهم.
+        max_tokens = config.MAX_OUTPUT_TOKENS
     messages = []
     if system:
         messages.append({"role": "system", "content": system})
