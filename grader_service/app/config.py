@@ -17,6 +17,8 @@ CALIBRATION_PATH = os.getenv("CALIBRATION_PATH", "calibration.json")
 READ_SELF_CHECK = os.getenv("READ_SELF_CHECK", "true").lower() not in {"0", "false", "no"}
 # فحص اتجاه الصورة قبل القراءة: صورة معكوسة أفقياً تُقلب تلقائياً (يفعّل من .env).
 READ_AUTO_ORIENT = os.getenv("READ_AUTO_ORIENT", "false").lower() in {"1", "true", "yes"}
+# حد أدنى لحدّة الصورة (طاقة الحواف). أقل منه = ضبابية محتملة تُنبّه المعلم.
+READ_MIN_SHARPNESS = float(os.getenv("READ_MIN_SHARPNESS", "5.0"))
 # إعادة قراءة الكلمات المشكوك فيها من قصاصة مكبّرة حول موقعها.
 READ_ZOOM = os.getenv("READ_ZOOM", "true").lower() not in {"0", "false", "no"}
 READ_ZOOM_MAX_WORDS = int(os.getenv("READ_ZOOM_MAX_WORDS", "5"))

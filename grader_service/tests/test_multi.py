@@ -92,6 +92,8 @@ def fake(monkeypatch):
     monkeypatch.setattr(config, "SCIENCE_ALWAYS_REVIEW", True)
     # جولة التحقق تُختبر وحدها في الأسفل؛ نعطّلها هنا حتى تبقى العدادات القديمة صحيحة.
     monkeypatch.setattr(config, "READ_VERIFY_PASS", False)
+    # الصور في الاختبارات صناعية؛ نعتبرها واضحة إلا في اختبار الضبابية نفسه.
+    monkeypatch.setattr(grader.reader, "image_sharpness", lambda raw: 9.0)
     return f
 
 
@@ -489,6 +491,20 @@ def test_reading_splits_deeper_when_needed(monkeypatch):
     lines = grader.reader.read_pages([tall_png()])
     assert len(heights) == 7, "one full read, two halves, four quarters"
     assert [ln.line_no for ln in lines] == [1, 2, 3, 4]
+
+
+def test_sharp_image_is_not_flagged(fake, monkeypatch):
+    monkeypatch.setattr(config, "READ_MIN_SHARPNESS", 5.0)
+    monkeypatch.setattr(grader.reader, "image_sharpness", lambda raw: 9.0)
+    result = grader.run_pipeline(make_request(), pages())
+    assert not any("جودة الصورة" in reason for reason in result.review_reasons)
+
+
+def test_blurry_image_is_flagged(fake, monkeypatch):
+    monkeypatch.setattr(config, "READ_MIN_SHARPNESS", 5.0)
+    monkeypatch.setattr(grader.reader, "image_sharpness", lambda raw: 1.5)
+    result = grader.run_pipeline(make_request(), pages())
+    assert any("جودة الصورة" in reason for reason in result.review_reasons)
 
 
 def test_mirrored_page_is_flipped_before_reading(monkeypatch):

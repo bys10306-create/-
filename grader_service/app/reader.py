@@ -8,7 +8,7 @@ import base64
 import io
 import re
 
-from PIL import Image, ImageOps
+from PIL import Image, ImageFilter, ImageOps, ImageStat
 
 from . import config, llm
 from .schemas import Line, Word
@@ -68,6 +68,12 @@ RESOLVE_PROMPT = """سطر من ورقة طالب مكتوبة بخط اليد،
 أخرج JSON فقط:
 {{"resolutions":[{{"index":1,"chosen":"..." أو null,"confidence":0.0,"reason":"سبب قصير"}}]}}
 """
+
+
+def image_sharpness(raw: bytes) -> float:
+    """طاقة الحواف كمؤشر على وضوح الصورة (أقل = ضبابية محتملة)."""
+    img = Image.open(io.BytesIO(raw)).convert("L")
+    return round(ImageStat.Stat(img.filter(ImageFilter.FIND_EDGES)).mean[0], 2)
 
 
 def prepare_image(raw: bytes) -> dict:

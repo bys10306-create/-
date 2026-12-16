@@ -240,7 +240,8 @@ def grade_question(q: QuestionSpec, lines: list[Line]) -> QuestionResult:
         requires_review=bool(reasons), review_reasons=reasons, verification=ver)
 
 
-def grade(req: GradeRequest, lines: list[Line], segmentation: str = "single") -> GradeResult:
+def grade(req: GradeRequest, lines: list[Line], segmentation: str = "single",
+          sharpness: float | None = None) -> GradeResult:
     qresults = []
     for q in req.questions:
         own = [ln for ln in lines if ln.question_id == q.id]
@@ -251,6 +252,10 @@ def grade(req: GradeRequest, lines: list[Line], segmentation: str = "single") ->
     reasons: list[str] = []
     if st["total_words"] == 0:
         reasons.append("لم يُقرأ أي نص من الورقة")
+    if sharpness is not None and sharpness < config.READ_MIN_SHARPNESS:
+        reasons.append(
+            f"جودة الصورة منخفضة (حدّة {sharpness}) — يُنصح بإعادة تصوير الورقة"
+        )
     if segmentation == "heuristic":
         reasons.append("تقسيم الإجابات على الأسئلة تمّ بالترقيم الاحتياطي، راجع توزيع الأسطر")
     for qr in qresults:
@@ -293,7 +298,13 @@ def run_pipeline(req: GradeRequest, images: list[bytes]) -> GradeResult:
         # الكلمات التي بقيت غير واضحة: أعِد قراءتها مكبّرة.
         lines = reader.zoom_uncertain(lines, images, threshold)
     lines, method = segment.assign(lines, req.questions)     # ولا هنا (نص الأسئلة فقط)
-    return grade(req, lines, method)
+    sharpness = None
+    if images:
+        try:
+            sharpness = min(reader.image_sharpness(img) for img in images)
+        except Exception:  # فحص اختياري: فشله لا يمنع التصحيح
+            sharpness = None
+    return grade(req, lines, method, sharpness=sharpness)
 
 
 def run_regrade(req: RegradeRequest) -> QuestionResult:
