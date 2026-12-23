@@ -145,33 +145,105 @@ function renderSubmissions() {
 
 /* ---------------- النموذج والإرسال ---------------- */
 
-function addRubricRow(description = "", max = 1) {
-  const row = el("div", { class: "rubric-row" }, [
-    el("input", { type: "text", class: "c-desc", placeholder: "وصف المعيار...", value: description }),
-    el("input", { type: "number", class: "c-max", min: "0", step: "0.5", value: String(max), title: "الدرجة القصوى" }),
-    el("button", { type: "button", class: "row-remove", text: "✕", title: "حذف", onclick: () => row.remove() }),
-  ]);
-  $("#rubric-rows").append(row);
+let questions = [];
+let questionSeq = 0;
+
+function addQuestion(withDefaults = false) {
+  questions.push({
+    id: ++questionSeq,
+    text: "",
+    modelAnswer: "",
+    rubric: withDefaults
+      ? [
+          { desc: "يذكر الملفات الثلاثة والربط النجمي", max: 3 },
+          { desc: "يذكر الزوايا المتساوية 120 درجة", max: 2 },
+          { desc: "يذكر السلك المتعادل (الخط الصفري)", max: 2 },
+          { desc: "يذكر نقل التيار بثلاثة خطوط", max: 2 },
+          { desc: "وضوح الإجابة ودقتها", max: 1 },
+        ]
+      : [{ desc: "", max: 1 }],
+  });
+  renderQuestions();
+}
+
+function labelledField(label, control) {
+  return el("label", { class: "field" }, [el("span", { text: label }), control]);
+}
+
+function renderQuestions() {
+  const box = $("#questions");
+  box.innerHTML = "";
+  questions.forEach((question, index) => {
+    const card = el("div", { class: "submission" });
+    card.append(el("div", { class: "submission-head" }, [
+      el("span", { class: "batch-name", text: `سؤال ${index + 1}` }),
+      el("button", {
+        type: "button", class: "row-remove", text: "✕", title: "حذف السؤال",
+        disabled: questions.length === 1 ? "" : null,
+        onclick: () => {
+          questions = questions.filter((item) => item.id !== question.id);
+          renderQuestions();
+        },
+      }),
+    ]));
+
+    const textArea = el("textarea", { rows: "2", placeholder: "نص السؤال..." });
+    textArea.value = question.text;
+    textArea.addEventListener("input", (event) => { question.text = event.target.value; });
+    card.append(labelledField("نص السؤال", textArea));
+
+    const modelArea = el("textarea", { rows: "2", placeholder: "الإجابة النموذجية (اختياري)..." });
+    modelArea.value = question.modelAnswer;
+    modelArea.addEventListener("input", (event) => { question.modelAnswer = event.target.value; });
+    card.append(labelledField("الإجابة النموذجية", modelArea));
+
+    card.append(el("div", { class: "rubric-head" }, [
+      el("span", { text: "معايير التصحيح" }),
+      el("button", {
+        type: "button", class: "btn ghost small", text: "+ معيار",
+        onclick: () => { question.rubric.push({ desc: "", max: 1 }); renderQuestions(); },
+      }),
+    ]));
+    question.rubric.forEach((criterion) => {
+      const description = el("input", { type: "text", placeholder: "وصف المعيار..." });
+      description.value = criterion.desc;
+      description.addEventListener("input", (event) => { criterion.desc = event.target.value; });
+      const maxPoints = el("input", { type: "number", min: "0", step: "0.5", title: "الدرجة القصوى" });
+      maxPoints.value = String(criterion.max);
+      maxPoints.addEventListener("input", (event) => { criterion.max = parseFloat(event.target.value) || 0; });
+      card.append(el("div", { class: "rubric-row" }, [
+        description,
+        maxPoints,
+        el("button", {
+          type: "button", class: "row-remove", text: "✕", title: "حذف المعيار",
+          onclick: () => {
+            question.rubric = question.rubric.filter((item) => item !== criterion);
+            renderQuestions();
+          },
+        }),
+      ]));
+    });
+    box.append(card);
+  });
 }
 
 function collectPayload(externalId) {
-  const rubric = $$(".rubric-row").map((row, index) => ({
-    id: `c${index + 1}`,
-    description: $(".c-desc", row).value.trim() || `معيار ${index + 1}`,
-    max_points: parseFloat($(".c-max", row).value) || 1,
-  }));
   const subject = $("#subject").value || null;
   return {
     external_id: externalId,
     subject,
     language: "ar",
-    questions: [{
-      id: "q1",
-      text: $("#question").value.trim(),
+    questions: questions.map((question, index) => ({
+      id: `q${index + 1}`,
+      text: question.text.trim(),
       subject,
-      model_answer: $("#model-answer").value.trim() || null,
-      rubric,
-    }],
+      model_answer: question.modelAnswer.trim() || null,
+      rubric: question.rubric.map((criterion, criterionIndex) => ({
+        id: `c${criterionIndex + 1}`,
+        description: criterion.desc.trim() || `معيار ${criterionIndex + 1}`,
+        max_points: criterion.max || 1,
+      })),
+    })),
   };
 }
 
@@ -259,7 +331,10 @@ async function submitGrade(event) {
     alert("أضف صورة واحدة على الأقل لورقة.");
     return;
   }
-  if (!$$(".rubric-row").length) addRubricRow();
+  if (!questions.every((question) => question.text.trim())) {
+    alert("اكتب نص كل سؤال.");
+    return;
+  }
 
   const button = $("#submit-btn");
   button.disabled = true;
@@ -496,13 +571,9 @@ document.addEventListener("DOMContentLoaded", () => {
   initKeyPanel();
   initTabs();
   addSubmission();
-  addRubricRow("يذكر الملفات الثلاثة والربط النجمي", 3);
-  addRubricRow("يذكر الزوايا المتساوية 120 درجة", 2);
-  addRubricRow("يذكر السلك المتعادل (الخط الصفري)", 2);
-  addRubricRow("يذكر نقل التيار بثلاثة خطوط", 2);
-  addRubricRow("وضوح الإجابة ودقتها", 1);
+  addQuestion(true);
   $("#add-submission").addEventListener("click", addSubmission);
-  $("#add-criterion").addEventListener("click", () => addRubricRow());
+  $("#add-question").addEventListener("click", () => addQuestion());
   $("#grade-form").addEventListener("submit", submitGrade);
   $("#refresh-history").addEventListener("click", loadHistory);
   $("#export-csv").addEventListener("click", exportCsv);

@@ -40,16 +40,6 @@
       <div id="submissions"></div>
 
       <label class="field">
-        <span>نص السؤال</span>
-        <textarea id="question" rows="2" required placeholder="مثال: مم يتألف مولد التيار المتناوب ذو الثلاث أطوار؟"></textarea>
-      </label>
-
-      <label class="field">
-        <span>الإجابة النموذجية (اختياري لكن يرفع الدقة)</span>
-        <textarea id="model-answer" rows="3" placeholder="النص الصحيح للإجابة..."></textarea>
-      </label>
-
-      <label class="field">
         <span>المادة</span>
         <select id="subject">
           <option value="">عام</option>
@@ -62,10 +52,10 @@
       </label>
 
       <div class="rubric-head">
-        <span>معايير التصحيح</span>
-        <button type="button" id="add-criterion" class="btn ghost small">+ معيار</button>
+        <span>الأسئلة</span>
+        <button type="button" id="add-question" class="btn ghost small">+ سؤال</button>
       </div>
-      <div id="rubric-rows"></div>
+      <div id="questions"></div>
 
       <button type="submit" class="btn primary wide" id="submit-btn">صحّح الآن</button>
     </form>
