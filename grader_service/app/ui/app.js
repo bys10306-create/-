@@ -194,24 +194,50 @@ function addBatchRow(submission) {
     score,
     viewButton,
   ]);
+  const entry = { row, badge, score, viewButton, name: submission.name, jobId: null };
   viewButton.addEventListener("click", () => {
-    if (batchResults.has(row)) renderResult(batchResults.get(row), $("#result-panel"));
+    const record = batchResults.get(row);
+    if (record) renderResult(record.result, $("#result-panel"), record.jobId, record.reviews);
   });
   $("#batch-table").append(row);
-  return { row, badge, score, viewButton };
+  return entry;
 }
 
 function updateBatchRow(entry, status, resultOrError) {
   entry.badge.textContent = STATUS_LABELS[status] || status;
   entry.badge.className = "badge" + (status === "done" ? " ok" : status === "failed" ? " err" : "");
   if (status === "done" && resultOrError) {
-    batchResults.set(entry.row, resultOrError);
+    batchResults.set(entry.row, { result: resultOrError, jobId: entry.jobId, reviews: [] });
     entry.score.textContent = `${resultOrError.total_score ?? 0} / ${resultOrError.max_score ?? 0}`;
     entry.viewButton.removeAttribute("disabled");
   } else if (status === "failed") {
     entry.score.textContent = "خطأ";
     entry.score.title = String(resultOrError || "");
   }
+}
+
+function exportCsv() {
+  if (!batchResults.size) {
+    alert("لا توجد نتائج بعد.");
+    return;
+  }
+  const rows = [["اسم الطالب", "الدرجة", "الحد الأعلى", "يحتاج مراجعة", "معرّف المهمة", "التغذية الراجعة"]];
+  for (const record of batchResults.values()) {
+    const { result, jobId, name } = record;
+    rows.push([
+      name || "", result.total_score ?? "", result.max_score ?? "",
+      result.requires_review ? "نعم" : "لا", jobId || "",
+      (result.feedback || "").replace(/\s+/g, " "),
+    ]);
+  }
+  // BOM حتى يفتح Excel العربية بشكل صحيح.
+  const csv = "\uFEFF" + rows
+    .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(","))
+    .join("\r\n");
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  link.download = `grades-${new Date().toISOString().slice(0, 10)}.csv`;
+  link.click();
 }
 
 async function submitGrade(event) {
@@ -241,10 +267,11 @@ async function submitGrade(event) {
       form.append("payload", JSON.stringify(collectPayload(`ui-${Date.now()}-${submission.id}`)));
       for (const file of submission.files) form.append("files", file);
       const data = await api("/grade", { method: "POST", body: form });
+      entry.jobId = data.job_id;
       updateBatchRow(entry, "queued");
       const job = await waitForJob(data.job_id);
       updateBatchRow(entry, job.status, job.status === "done" ? job.result : job.error);
-      if (job.status === "done") renderResult(job.result, $("#result-panel"));
+      if (job.status === "done") renderResult(job.result, $("#result-panel"), data.job_id);
     } catch (error) {
       updateBatchRow(entry, "failed", error.message);
     }
@@ -254,10 +281,11 @@ async function submitGrade(event) {
 
 /* ---------------- عرض النتيجة ---------------- */
 
-function renderResult(result, container) {
+function renderResult(result, container, jobId = null, reviews = []) {
   container.innerHTML = "";
   container.classList.remove("hidden");
   if (!result) return;
+  const reviewMap = new Map((reviews || []).map((review) => [review.criterion_id, review]));
 
   const stats = result.stats || {};
   const hero = el("div", { class: "score-hero" }, [
@@ -303,17 +331,56 @@ function renderResult(result, container) {
       }),
     ]));
     for (const criterion of question.criteria || []) {
-      const percent = criterion.max_points ? Math.round((criterion.score / criterion.max_points) * 100) : 0;
+      const review = reviewMap.get(criterion.id);
+      const shownScore = review ? review.score : criterion.score;
+      const percent = criterion.max_points ? Math.round((shownScore / criterion.max_points) * 100) : 0;
+      const scoreLabel = el("span", { text: `${shownScore} / ${criterion.max_points}` });
+      const bar = el("div", { class: "bar" }, [el("i", { style: `width:${percent}%` })]);
       const block = el("div", { class: "criterion" }, [
-        el("div", { class: "head" }, [
-          el("span", { text: criterion.id }),
-          el("span", { text: `${criterion.score} / ${criterion.max_points}` }),
-        ]),
-        el("div", { class: "bar" }, [el("i", { style: `width:${percent}%` })]),
+        el("div", { class: "head" }, [el("span", { text: criterion.id }), scoreLabel]),
+        bar,
         el("div", { class: "just", text: criterion.justification || "" }),
       ]);
+      if (review && review.note) {
+        block.append(el("div", { class: "evidence", text: "ملاحظة المعلم: " + review.note }));
+      }
       if (criterion.evidence) {
         block.append(el("div", { class: "evidence", text: "الدليل: " + criterion.evidence }));
+      }
+      if (jobId) {
+        // المعلم يعتمد أو يعدّل درجة النظام.
+        const scoreInput = el("input", {
+          type: "number", min: "0", max: String(criterion.max_points), step: "0.25", value: String(shownScore),
+        });
+        const noteInput = el("input", {
+          type: "text", class: "review-note", placeholder: "ملاحظة المراجعة (اختياري)", value: review?.note || "",
+        });
+        const status = el("span", { class: "muted small" });
+        const saveButton = el("button", {
+          type: "button", class: "btn ghost small", text: "اعتماد",
+          onclick: async () => {
+            try {
+              const data = await api(`/grade/${jobId}/review`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  criterion_id: criterion.id,
+                  score: parseFloat(scoreInput.value),
+                  note: noteInput.value.trim() || null,
+                }),
+              });
+              const saved = (data.reviews || []).find((item) => item.criterion_id === criterion.id);
+              const newScore = saved ? saved.score : parseFloat(scoreInput.value);
+              scoreLabel.textContent = `${newScore} / ${criterion.max_points}`;
+              const newPercent = criterion.max_points ? Math.round((newScore / criterion.max_points) * 100) : 0;
+              bar.firstChild.style.width = `${newPercent}%`;
+              status.textContent = "تم الحفظ ✓";
+            } catch (error) {
+              status.textContent = error.message;
+            }
+          },
+        });
+        block.append(el("div", { class: "review-row" }, [scoreInput, noteInput, saveButton, status]));
       }
       card.append(block);
     }
@@ -372,7 +439,7 @@ async function openHistoryJob(id) {
   try {
     const job = await api(`/grade/${id}`);
     if (job.status === "done") {
-      renderResult(job.result, panel);
+      renderResult(job.result, panel, job.id, job.reviews || []);
     } else if (job.status === "failed") {
       panel.append(el("div", { class: "error", text: job.error || "فشلت المهمة" }));
     } else {
@@ -398,6 +465,7 @@ document.addEventListener("DOMContentLoaded", () => {
   $("#add-criterion").addEventListener("click", () => addRubricRow());
   $("#grade-form").addEventListener("submit", submitGrade);
   $("#refresh-history").addEventListener("click", loadHistory);
+  $("#export-csv").addEventListener("click", exportCsv);
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("/sw.js").catch(() => {});
   }

@@ -154,3 +154,34 @@ def test_jobs_listing_requires_key(client):
     response = client.get("/jobs", headers={"X-API-Key": "k"})
     assert response.status_code == 200
     assert isinstance(response.json(), list)
+
+
+def test_review_endpoint_saves_teacher_score(client, monkeypatch):
+    monkeypatch.setattr(llm, "ask", fake_ask)
+    payload = {"external_id": "rev1", "question": "q",
+               "rubric": [{"id": "c1", "description": "d", "max_points": 5}]}
+    response = client.post("/grade", headers={"X-API-Key": "k"},
+                           data={"payload": json.dumps(payload)},
+                           files=[("files", ("a.png", png(), "image/png"))])
+    job_id = response.json()["job_id"]
+    assert client.get(f"/grade/{job_id}", headers={"X-API-Key": "k"}).json()["status"] == "done"
+
+    # بلا مفتاح: مرفوض.
+    assert client.post(f"/grade/{job_id}/review",
+                       json={"criterion_id": "c1", "score": 3}).status_code == 401
+    # معيار غير موجود.
+    response = client.post(f"/grade/{job_id}/review", headers={"X-API-Key": "k"},
+                           json={"criterion_id": "zzz", "score": 1})
+    assert response.status_code == 404
+    # درجة خارج الحد الأعلى.
+    response = client.post(f"/grade/{job_id}/review", headers={"X-API-Key": "k"},
+                           json={"criterion_id": "c1", "score": 9})
+    assert response.status_code == 422
+    # مراجعة صحيحة.
+    response = client.post(f"/grade/{job_id}/review", headers={"X-API-Key": "k"},
+                           json={"criterion_id": "c1", "score": 3.5, "note": "مراجعة"})
+    assert response.status_code == 200
+    assert response.json()["reviews"][0]["score"] == 3.5
+    # تظهر عند جلب حالة المهمة.
+    status = client.get(f"/grade/{job_id}", headers={"X-API-Key": "k"}).json()
+    assert status["reviews"][0]["note"] == "مراجعة"

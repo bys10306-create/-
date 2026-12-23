@@ -29,6 +29,12 @@ def init():
             id TEXT PRIMARY KEY, external_id TEXT, status TEXT,
             result TEXT, error TEXT, created_at REAL, updated_at REAL)"""
         )
+        # مراجعات المعلم فوق درجة النظام: درجة معدلة + ملاحظة لكل معيار.
+        c.execute(
+            """CREATE TABLE IF NOT EXISTS reviews(
+            job_id TEXT, criterion_id TEXT, score REAL, note TEXT, reviewed_at REAL,
+            PRIMARY KEY(job_id, criterion_id))"""
+        )
         c.execute(
             "UPDATE jobs SET status='failed', error='interrupted by restart', updated_at=? "
             "WHERE status IN ('queued','processing')", (time.time(),))
@@ -68,5 +74,26 @@ def list_recent(limit: int = 20) -> list:
             "SELECT id, external_id, status, error, created_at, updated_at "
             "FROM jobs ORDER BY created_at DESC LIMIT ?",
             (limit,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def save_review(job_id: str, criterion_id: str, score: float, note: str | None) -> None:
+    """ثبّت مراجعة المعلم لمعيار (تستبدل السابقة لنفس المعيار)."""
+    with _lock, _conn() as c:
+        c.execute(
+            "INSERT INTO reviews(job_id, criterion_id, score, note, reviewed_at) "
+            "VALUES(?,?,?,?,?) ON CONFLICT(job_id, criterion_id) "
+            "DO UPDATE SET score=excluded.score, note=excluded.note, reviewed_at=excluded.reviewed_at",
+            (job_id, criterion_id, score, note, time.time()),
+        )
+
+
+def get_reviews(job_id: str) -> list:
+    with _lock, _conn() as c:
+        rows = c.execute(
+            "SELECT criterion_id, score, note, reviewed_at FROM reviews WHERE job_id=? "
+            "ORDER BY criterion_id",
+            (job_id,),
         ).fetchall()
     return [dict(row) for row in rows]

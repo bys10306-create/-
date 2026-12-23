@@ -13,7 +13,7 @@ from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, Header, HTTPE
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from . import config, grader, jobs, llm
 from .schemas import GradeRequest, RegradeRequest
@@ -176,7 +176,38 @@ def status(job_id: str):
     job = jobs.get(job_id)
     if not job:
         raise HTTPException(404, "job not found")
-    return {k: job[k] for k in ("id", "external_id", "status", "result", "error")}
+    return {
+        **{k: job[k] for k in ("id", "external_id", "status", "result", "error")},
+        # مراجعات المعلم المحفوظة فوق درجة النظام.
+        "reviews": jobs.get_reviews(job_id),
+    }
+
+
+class ReviewInput(BaseModel):
+    criterion_id: str
+    score: float
+    note: str | None = None
+
+
+@app.post("/grade/{job_id}/review", dependencies=[Depends(require_key)])
+def review(job_id: str, payload: ReviewInput):
+    """المعلم يعتمد أو يعدّل درجة معيار؛ تُحفظ فوق درجة النظام."""
+    job = jobs.get(job_id)
+    if not job:
+        raise HTTPException(404, "job not found")
+    if job["status"] != "done" or not job["result"]:
+        raise HTTPException(409, "job is not finished")
+    max_points = None
+    for criterion in job["result"].get("criteria", []):
+        if criterion.get("id") == payload.criterion_id:
+            max_points = float(criterion.get("max_points") or 0)
+            break
+    if max_points is None:
+        raise HTTPException(404, "criterion not found")
+    if not 0 <= payload.score <= max_points:
+        raise HTTPException(422, f"score must be within 0..{max_points}")
+    jobs.save_review(job_id, payload.criterion_id, payload.score, payload.note)
+    return {"saved": True, "reviews": jobs.get_reviews(job_id)}
 
 
 @app.get("/jobs", dependencies=[Depends(require_key)])
