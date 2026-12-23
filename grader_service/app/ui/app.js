@@ -277,7 +277,7 @@ function addBatchRow(submission) {
   const entry = { row, badge, score, viewButton, name: submission.name, jobId: null };
   viewButton.addEventListener("click", () => {
     const record = batchResults.get(row);
-    if (record) renderResult(record.result, $("#result-panel"), record.jobId, record.reviews, record.urls || []);
+    if (record) renderResult(record.result, $("#result-panel"), record.jobId, record.reviews, record.urls || [], record.name);
   });
   $("#batch-table").append(row);
   return entry;
@@ -287,7 +287,7 @@ function updateBatchRow(entry, status, resultOrError) {
   entry.badge.textContent = STATUS_LABELS[status] || status;
   entry.badge.className = "badge" + (status === "done" ? " ok" : status === "failed" ? " err" : "");
   if (status === "done" && resultOrError) {
-    batchResults.set(entry.row, { result: resultOrError, jobId: entry.jobId, reviews: [], urls: entry.urls || [] });
+    batchResults.set(entry.row, { result: resultOrError, jobId: entry.jobId, reviews: [], urls: entry.urls || [], name: entry.name });
     entry.score.textContent = `${resultOrError.total_score ?? 0} / ${resultOrError.max_score ?? 0}`;
     entry.viewButton.removeAttribute("disabled");
   } else if (status === "failed") {
@@ -342,6 +342,10 @@ async function submitGrade(event) {
   $("#batch-panel").classList.remove("hidden");
   $("#batch-table").innerHTML = "";
   batchResults.clear();
+  // إشعار النظام عند انتهاء المهام الطويلة (يُطلب داخل نقرة المستخدم).
+  if ("Notification" in window && Notification.permission === "default") {
+    Notification.requestPermission();
+  }
 
   for (const submission of valid) {
     const entry = addBatchRow(submission);
@@ -356,13 +360,98 @@ async function submitGrade(event) {
       const job = await waitForJob(data.job_id);
       updateBatchRow(entry, job.status, job.status === "done" ? job.result : job.error);
       if (job.status === "done") {
-        renderResult(job.result, $("#result-panel"), data.job_id, [], submissionsUrls(submission));
+        renderResult(job.result, $("#result-panel"), data.job_id, [], submissionsUrls(submission), submission.name);
+        notify("اكتملت ورقة", `${submission.name || "ورقة"}: ${job.result.total_score}/${job.result.max_score}`);
       }
     } catch (error) {
       updateBatchRow(entry, "failed", error.message);
     }
   }
   button.disabled = false;
+}
+
+/* ---------------- الطباعة والإشعارات ---------------- */
+
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (char) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[char]));
+}
+
+function printResult(result, meta = {}) {
+  const win = window.open("", "_blank");
+  if (!win) {
+    alert("المتصفح منع فتح نافذة الطباعة.");
+    return;
+  }
+  const reviews = new Map((meta.reviews || []).map((review) => [review.criterion_id, review]));
+  const questionsHtml = (result.questions || []).map((question) => `
+    <h3>السؤال ${escapeHtml(question.question_id)} — ${escapeHtml(question.total_score)} / ${escapeHtml(question.max_score)}</h3>
+    <table>
+      <thead><tr><th>المعيار</th><th>الدرجة</th><th>الحد</th><th>التبرير</th><th>الدليل</th></tr></thead>
+      <tbody>
+        ${(question.criteria || []).map((criterion) => {
+          const review = reviews.get(criterion.id);
+          return `<tr>
+            <td>${escapeHtml(criterion.id)}</td>
+            <td>${escapeHtml(review ? review.score : criterion.score)}${review ? " (معلم)" : ""}</td>
+            <td>${escapeHtml(criterion.max_points)}</td>
+            <td>${escapeHtml(criterion.justification || "")}</td>
+            <td>${escapeHtml(criterion.evidence || "")}</td>
+          </tr>`;
+        }).join("")}
+      </tbody>
+    </table>
+    ${question.feedback ? `<p class="feedback">${escapeHtml(question.feedback)}</p>` : ""}
+    ${(question.review_reasons || []).length
+      ? `<p class="review">يحتاج مراجعة: ${escapeHtml((question.review_reasons || []).join("، "))}</p>` : ""}
+  `).join("");
+  win.document.write(`<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>تقرير التصحيح</title>
+<style>
+  body { font-family: "Segoe UI", Tahoma, sans-serif; color: #1c2433; margin: 24px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .meta { color: #6b7280; font-size: 12px; margin-bottom: 16px; }
+  .score { font-size: 28px; font-weight: 900; color: #111d3a; margin: 8px 0 16px; }
+  h3 { font-size: 15px; margin: 18px 0 6px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { border: 1px solid #d9d4c7; padding: 6px 8px; text-align: right; vertical-align: top; }
+  th { background: #f4f1ea; }
+  .feedback { background: #e3f5ec; padding: 8px; border-radius: 8px; font-size: 12px; }
+  .review { color: #8a5b00; font-size: 12px; }
+  pre { white-space: pre-wrap; background: #fbfaf6; border: 1px solid #e5e1d6; padding: 10px; border-radius: 8px; font-size: 12px; }
+  @media print { body { margin: 12mm; } }
+</style></head><body>
+<h1>تقرير التصحيح</h1>
+<div class="meta">${escapeHtml(meta.name || "بدون اسم")} • ${new Date().toLocaleString("ar")}${meta.jobId ? " • " + escapeHtml(meta.jobId) : ""}</div>
+<div class="score">${escapeHtml(result.total_score)} / ${escapeHtml(result.max_score)}</div>
+${questionsHtml}
+${result.feedback ? `<p class="feedback">${escapeHtml(result.feedback)}</p>` : ""}
+${result.transcript_text ? `<h3>النص المقروء</h3><pre>${escapeHtml(result.transcript_text)}</pre>` : ""}
+<script>window.onload = function () { window.print(); };<\/script>
+</body></html>`);
+  win.document.close();
+}
+
+function showBanner(text) {
+  let banner = document.querySelector("#app-banner");
+  if (!banner) {
+    banner = el("div", { id: "app-banner", class: "app-banner hidden" });
+    document.body.append(banner);
+  }
+  banner.textContent = text;
+  banner.classList.remove("hidden");
+  clearTimeout(showBanner.timer);
+  showBanner.timer = setTimeout(() => banner.classList.add("hidden"), 6000);
+}
+
+function notify(title, body) {
+  // إشعار النظام إذا كانت الصفحة في الخلفية، وإلا شريط داخل التطبيق.
+  if (document.hidden && "Notification" in window && Notification.permission === "granted") {
+    new Notification(title, { body, icon: "/icon.svg" });
+  } else {
+    showBanner(`${title} — ${body}`);
+  }
 }
 
 /* ---------------- عرض النتيجة ---------------- */
@@ -392,11 +481,19 @@ function renderOverlays(result, imageUrls) {
   return card;
 }
 
-function renderResult(result, container, jobId = null, reviews = [], imageUrls = []) {
+function renderResult(result, container, jobId = null, reviews = [], imageUrls = [], name = "") {
   container.innerHTML = "";
   container.classList.remove("hidden");
   if (!result) return;
   const reviewMap = new Map((reviews || []).map((review) => [review.criterion_id, review]));
+
+  container.append(el("div", { class: "row space" }, [
+    el("h2", { text: "نتيجة التصحيح" }),
+    el("button", {
+      type: "button", class: "btn ghost small", text: "طباعة / PDF",
+      onclick: () => printResult(result, { jobId, reviews, name }),
+    }),
+  ]));
 
   const stats = result.stats || {};
   const hero = el("div", { class: "score-hero" }, [
@@ -554,7 +651,7 @@ async function openHistoryJob(id) {
   try {
     const job = await api(`/grade/${id}`);
     if (job.status === "done") {
-      renderResult(job.result, panel, job.id, job.reviews || []);
+      renderResult(job.result, panel, job.id, job.reviews || [], [], job.external_id);
     } else if (job.status === "failed") {
       panel.append(el("div", { class: "error", text: job.error || "فشلت المهمة" }));
     } else {

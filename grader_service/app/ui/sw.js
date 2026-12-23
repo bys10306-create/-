@@ -1,5 +1,5 @@
 /* تخزين هيكل التطبيق فقط: واجهة تعمل بلا إنترنت، والـ API دائماً من الشبكة. */
-const CACHE = "grader-shell-v5";
+const CACHE = "grader-shell-v6";
 const SHELL = ["/", "/app.css", "/app.js", "/manifest.webmanifest", "/icon.svg"];
 
 self.addEventListener("install", (event) => {
