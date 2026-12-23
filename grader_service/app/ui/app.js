@@ -89,6 +89,13 @@ function addSubmission() {
   renderSubmissions();
 }
 
+function submissionsUrls(submission) {
+  if (!submission.urls || submission.urls.length !== submission.files.length) {
+    submission.urls = submission.files.map((file) => URL.createObjectURL(file));
+  }
+  return submission.urls;
+}
+
 function renderSubmissions() {
   const box = $("#submissions");
   box.innerHTML = "";
@@ -100,6 +107,7 @@ function renderSubmissions() {
     const fileInput = el("input", { type: "file", accept: "image/*", multiple: true });
     fileInput.addEventListener("change", () => {
       submission.files = [...fileInput.files];
+      submission.urls = null;
       renderSubmissions();
     });
     const chips = el("div", { class: "previews" });
@@ -197,7 +205,7 @@ function addBatchRow(submission) {
   const entry = { row, badge, score, viewButton, name: submission.name, jobId: null };
   viewButton.addEventListener("click", () => {
     const record = batchResults.get(row);
-    if (record) renderResult(record.result, $("#result-panel"), record.jobId, record.reviews);
+    if (record) renderResult(record.result, $("#result-panel"), record.jobId, record.reviews, record.urls || []);
   });
   $("#batch-table").append(row);
   return entry;
@@ -207,7 +215,7 @@ function updateBatchRow(entry, status, resultOrError) {
   entry.badge.textContent = STATUS_LABELS[status] || status;
   entry.badge.className = "badge" + (status === "done" ? " ok" : status === "failed" ? " err" : "");
   if (status === "done" && resultOrError) {
-    batchResults.set(entry.row, { result: resultOrError, jobId: entry.jobId, reviews: [] });
+    batchResults.set(entry.row, { result: resultOrError, jobId: entry.jobId, reviews: [], urls: entry.urls || [] });
     entry.score.textContent = `${resultOrError.total_score ?? 0} / ${resultOrError.max_score ?? 0}`;
     entry.viewButton.removeAttribute("disabled");
   } else if (status === "failed") {
@@ -262,6 +270,7 @@ async function submitGrade(event) {
 
   for (const submission of valid) {
     const entry = addBatchRow(submission);
+    entry.urls = submissionsUrls(submission);
     try {
       const form = new FormData();
       form.append("payload", JSON.stringify(collectPayload(`ui-${Date.now()}-${submission.id}`)));
@@ -271,7 +280,9 @@ async function submitGrade(event) {
       updateBatchRow(entry, "queued");
       const job = await waitForJob(data.job_id);
       updateBatchRow(entry, job.status, job.status === "done" ? job.result : job.error);
-      if (job.status === "done") renderResult(job.result, $("#result-panel"), data.job_id);
+      if (job.status === "done") {
+        renderResult(job.result, $("#result-panel"), data.job_id, [], submissionsUrls(submission));
+      }
     } catch (error) {
       updateBatchRow(entry, "failed", error.message);
     }
@@ -281,7 +292,32 @@ async function submitGrade(event) {
 
 /* ---------------- عرض النتيجة ---------------- */
 
-function renderResult(result, container, jobId = null, reviews = []) {
+function renderOverlays(result, imageUrls) {
+  const card = el("div", { class: "card" }, [el("h2", { text: "مواضع الكلمات غير المؤكدة على الصورة" })]);
+  const words = (result.transcript || []).flatMap((line) =>
+    (line.words || []).map((word) => ({ ...word, page: line.page, line_no: line.line_no })));
+  for (let index = 0; index < imageUrls.length; index++) {
+    const page = index + 1;
+    const wrap = el("div", { class: "overlay-wrap" }, [el("img", { src: imageUrls[index], alt: `صفحة ${page}` })]);
+    const flagged = words.filter((word) => word.page === page && word.box
+      && (word.source !== "read" || word.confidence < 0.7));
+    for (const word of flagged) {
+      const [ymin, xmin, ymax, xmax] = word.box;
+      wrap.append(el("span", {
+        class: "word-box",
+        title: `${word.text} (${word.source}) سطر ${word.line_no}`,
+        style: `top:${ymin / 10}%;left:${xmin / 10}%;width:${(xmax - xmin) / 10}%;height:${(ymax - ymin) / 10}%;`,
+      }));
+    }
+    card.append(wrap);
+    if (!flagged.length) {
+      card.append(el("p", { class: "muted small", text: `صفحة ${page}: لا كلمات غير مؤكدة.` }));
+    }
+  }
+  return card;
+}
+
+function renderResult(result, container, jobId = null, reviews = [], imageUrls = []) {
   container.innerHTML = "";
   container.classList.remove("hidden");
   if (!result) return;
@@ -319,6 +355,10 @@ function renderResult(result, container, jobId = null, reviews = []) {
       el("h2", { text: "النص المقروء" }),
       el("div", { class: "transcript", text: result.transcript_text }),
     ]));
+  }
+
+  if (imageUrls.length) {
+    container.append(renderOverlays(result, imageUrls));
   }
 
   for (const question of result.questions || []) {
