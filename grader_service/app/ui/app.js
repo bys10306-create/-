@@ -1,0 +1,404 @@
+/* المصحح الذكي - واجهة ويب تعمل كتطبيق (PWA) */
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+
+const state = {
+  apiKey: localStorage.getItem("grader_api_key") || "",
+};
+
+const STATUS_LABELS = {
+  queued: "في الانتظار",
+  processing: "قيد التصحيح",
+  done: "مكتمل",
+  failed: "فشل",
+};
+
+function el(tag, attrs = {}, children = []) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs)) {
+    if (value === null || value === undefined) continue;
+    if (key === "class") node.className = value;
+    else if (key === "text") node.textContent = value;
+    else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else node.setAttribute(key, value);
+  }
+  for (const child of children) {
+    if (child) node.append(child);
+  }
+  return node;
+}
+
+async function api(path, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  if (state.apiKey) headers["X-API-Key"] = state.apiKey;
+  const response = await fetch(path, { ...options, headers });
+  if (!response.ok) {
+    let detail = response.statusText;
+    try {
+      const data = await response.json();
+      detail = typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail || data);
+    } catch { /* keep statusText */ }
+    throw new Error(`${response.status} — ${detail}`);
+  }
+  return response.json();
+}
+
+function statusBadge(status, extra = "") {
+  const cls = "badge" + (status === "done" ? " ok" : status === "failed" ? " err" : "") + extra;
+  return el("span", { class: cls, text: STATUS_LABELS[status] || status });
+}
+
+/* ---------------- مفتاح الخدمة ---------------- */
+
+function initKeyPanel() {
+  const panel = $("#key-panel");
+  const input = $("#key-input");
+  const status = $("#key-status");
+  $("#key-btn").addEventListener("click", () => panel.classList.toggle("hidden"));
+  $("#key-save").addEventListener("click", () => {
+    state.apiKey = input.value.trim();
+    localStorage.setItem("grader_api_key", state.apiKey);
+    input.value = "";
+    status.textContent = state.apiKey ? "حُفظ المفتاح في هذا الجهاز." : "أُزيل المفتاح.";
+    panel.classList.add("hidden");
+  });
+  if (!state.apiKey) {
+    panel.classList.remove("hidden");
+    status.textContent = "لا يوجد مفتاح محفوظ بعد.";
+  }
+}
+
+/* ---------------- التبويبات ---------------- */
+
+function initTabs() {
+  $$(".tab").forEach((tab) => tab.addEventListener("click", () => {
+    $$(".tab").forEach((t) => t.classList.toggle("active", t === tab));
+    $("#tab-new").classList.toggle("hidden", tab.dataset.tab !== "new");
+    $("#tab-history").classList.toggle("hidden", tab.dataset.tab !== "history");
+    if (tab.dataset.tab === "history") loadHistory();
+  }));
+}
+
+/* ---------------- الأوراق: كل ورقة قد تحمل عدة صفحات ---------------- */
+
+let submissions = [];
+let submissionSeq = 0;
+
+function addSubmission() {
+  submissions.push({ id: ++submissionSeq, name: "", files: [] });
+  renderSubmissions();
+}
+
+function renderSubmissions() {
+  const box = $("#submissions");
+  box.innerHTML = "";
+  if (!submissions.length) {
+    box.append(el("p", { class: "muted small", text: "أضف ورقة واحدة على الأقل." }));
+    return;
+  }
+  for (const submission of submissions) {
+    const fileInput = el("input", { type: "file", accept: "image/*", multiple: true });
+    fileInput.addEventListener("change", () => {
+      submission.files = [...fileInput.files];
+      renderSubmissions();
+    });
+    const chips = el("div", { class: "previews" });
+    for (const file of submission.files) {
+      chips.append(el("span", { class: "chip", text: file.name }));
+    }
+    const nameInput = el("input", {
+      type: "text",
+      class: "sub-name",
+      placeholder: `اسم الطالب (ورقة ${submission.id})`,
+      value: submission.name,
+    });
+    nameInput.addEventListener("input", (event) => { submission.name = event.target.value; });
+    box.append(el("div", { class: "submission" }, [
+      el("div", { class: "submission-head" }, [
+        nameInput,
+        el("button", {
+          type: "button",
+          class: "row-remove",
+          text: "✕",
+          title: "حذف الورقة",
+          onclick: () => {
+            submissions = submissions.filter((item) => item.id !== submission.id);
+            renderSubmissions();
+          },
+        }),
+      ]),
+      fileInput,
+      chips,
+      el("p", { class: "muted small", text: submission.files.length > 1
+        ? `${submission.files.length} صفحات ستُقرأ كإجابة واحدة` : "" }),
+    ]));
+  }
+}
+
+/* ---------------- النموذج والإرسال ---------------- */
+
+function addRubricRow(description = "", max = 1) {
+  const row = el("div", { class: "rubric-row" }, [
+    el("input", { type: "text", class: "c-desc", placeholder: "وصف المعيار...", value: description }),
+    el("input", { type: "number", class: "c-max", min: "0", step: "0.5", value: String(max), title: "الدرجة القصوى" }),
+    el("button", { type: "button", class: "row-remove", text: "✕", title: "حذف", onclick: () => row.remove() }),
+  ]);
+  $("#rubric-rows").append(row);
+}
+
+function collectPayload(externalId) {
+  const rubric = $$(".rubric-row").map((row, index) => ({
+    id: `c${index + 1}`,
+    description: $(".c-desc", row).value.trim() || `معيار ${index + 1}`,
+    max_points: parseFloat($(".c-max", row).value) || 1,
+  }));
+  const subject = $("#subject").value || null;
+  return {
+    external_id: externalId,
+    subject,
+    language: "ar",
+    questions: [{
+      id: "q1",
+      text: $("#question").value.trim(),
+      subject,
+      model_answer: $("#model-answer").value.trim() || null,
+      rubric,
+    }],
+  };
+}
+
+function waitForJob(jobId) {
+  return new Promise((resolve) => {
+    const tick = async () => {
+      try {
+        const job = await api(`/grade/${jobId}`);
+        if (job.status === "done" || job.status === "failed") return resolve(job);
+        setTimeout(tick, 3000);
+      } catch (error) {
+        resolve({ status: "failed", error: error.message });
+      }
+    };
+    tick();
+  });
+}
+
+const batchResults = new Map();
+
+function addBatchRow(submission) {
+  const badge = statusBadge("queued");
+  const score = el("span", { class: "batch-score", text: "—" });
+  const viewButton = el("button", { type: "button", class: "btn ghost small", text: "عرض", disabled: "" });
+  const row = el("div", { class: "batch-row" }, [
+    el("span", { class: "batch-name", text: submission.name || `ورقة ${submission.id}` }),
+    badge,
+    score,
+    viewButton,
+  ]);
+  viewButton.addEventListener("click", () => {
+    if (batchResults.has(row)) renderResult(batchResults.get(row), $("#result-panel"));
+  });
+  $("#batch-table").append(row);
+  return { row, badge, score, viewButton };
+}
+
+function updateBatchRow(entry, status, resultOrError) {
+  entry.badge.textContent = STATUS_LABELS[status] || status;
+  entry.badge.className = "badge" + (status === "done" ? " ok" : status === "failed" ? " err" : "");
+  if (status === "done" && resultOrError) {
+    batchResults.set(entry.row, resultOrError);
+    entry.score.textContent = `${resultOrError.total_score ?? 0} / ${resultOrError.max_score ?? 0}`;
+    entry.viewButton.removeAttribute("disabled");
+  } else if (status === "failed") {
+    entry.score.textContent = "خطأ";
+    entry.score.title = String(resultOrError || "");
+  }
+}
+
+async function submitGrade(event) {
+  event.preventDefault();
+  if (!state.apiKey) {
+    $("#key-panel").classList.remove("hidden");
+    return;
+  }
+  const valid = submissions.filter((submission) => submission.files.length);
+  if (!valid.length) {
+    alert("أضف صورة واحدة على الأقل لورقة.");
+    return;
+  }
+  if (!$$(".rubric-row").length) addRubricRow();
+
+  const button = $("#submit-btn");
+  button.disabled = true;
+  $("#result-panel").classList.add("hidden");
+  $("#batch-panel").classList.remove("hidden");
+  $("#batch-table").innerHTML = "";
+  batchResults.clear();
+
+  for (const submission of valid) {
+    const entry = addBatchRow(submission);
+    try {
+      const form = new FormData();
+      form.append("payload", JSON.stringify(collectPayload(`ui-${Date.now()}-${submission.id}`)));
+      for (const file of submission.files) form.append("files", file);
+      const data = await api("/grade", { method: "POST", body: form });
+      updateBatchRow(entry, "queued");
+      const job = await waitForJob(data.job_id);
+      updateBatchRow(entry, job.status, job.status === "done" ? job.result : job.error);
+      if (job.status === "done") renderResult(job.result, $("#result-panel"));
+    } catch (error) {
+      updateBatchRow(entry, "failed", error.message);
+    }
+  }
+  button.disabled = false;
+}
+
+/* ---------------- عرض النتيجة ---------------- */
+
+function renderResult(result, container) {
+  container.innerHTML = "";
+  container.classList.remove("hidden");
+  if (!result) return;
+
+  const stats = result.stats || {};
+  const hero = el("div", { class: "score-hero" }, [
+    el("div", {}, [
+      el("div", { class: "label", text: "الدرجة الكلية" }),
+      el("div", { class: "big", text: `${result.total_score ?? 0} / ${result.max_score ?? 0}` }),
+    ]),
+    el("div", {}, [
+      el("div", { class: "label", text: `الكلمات المقروءة: ${stats.total_words ?? 0}` }),
+      el("div", { class: "label", text: `الثقة: ${Math.round((stats.avg_confidence || 0) * 100)}%` }),
+    ]),
+  ]);
+  container.append(hero);
+
+  if (result.usage) {
+    container.append(el("p", { class: "muted small", text:
+      `الاستدعاءات: ${result.usage.calls} • التوكنات: ${result.usage.input_tokens} إدخال / ${result.usage.output_tokens} إخراج • الكلفة: ${result.usage.cost_usd}$` }));
+  }
+
+  const uncertain = stats.uncertain_words || [];
+  if (uncertain.length) {
+    const card = el("div", { class: "card" }, [el("h2", { text: `كلمات لم تُقرأ بثقة (${uncertain.length})` })]);
+    for (const item of uncertain) {
+      card.append(el("span", { class: "uncertain-word", text: `${item.word} (سطر ${item.line_no})` }));
+    }
+    container.append(card);
+  }
+
+  if (result.transcript_text) {
+    container.append(el("div", { class: "card" }, [
+      el("h2", { text: "النص المقروء" }),
+      el("div", { class: "transcript", text: result.transcript_text }),
+    ]));
+  }
+
+  for (const question of result.questions || []) {
+    const card = el("div", { class: "card" });
+    card.append(el("div", { class: "row space" }, [
+      el("h2", { text: `السؤال ${question.question_id}` }),
+      el("span", {
+        class: "badge" + (question.total_score === question.max_score ? " ok" : ""),
+        text: `${question.total_score} / ${question.max_score}`,
+      }),
+    ]));
+    for (const criterion of question.criteria || []) {
+      const percent = criterion.max_points ? Math.round((criterion.score / criterion.max_points) * 100) : 0;
+      const block = el("div", { class: "criterion" }, [
+        el("div", { class: "head" }, [
+          el("span", { text: criterion.id }),
+          el("span", { text: `${criterion.score} / ${criterion.max_points}` }),
+        ]),
+        el("div", { class: "bar" }, [el("i", { style: `width:${percent}%` })]),
+        el("div", { class: "just", text: criterion.justification || "" }),
+      ]);
+      if (criterion.evidence) {
+        block.append(el("div", { class: "evidence", text: "الدليل: " + criterion.evidence }));
+      }
+      card.append(block);
+    }
+    if (question.feedback) {
+      card.append(el("div", { class: "feedback", text: question.feedback }));
+    }
+    const reasons = question.review_reasons || [];
+    if (reasons.length) {
+      const list = el("ul", { class: "reasons" });
+      for (const reason of reasons) list.append(el("li", { text: reason }));
+      card.append(el("p", { class: "muted small", text: "يحتاج مراجعة المعلم:" }), list);
+    }
+    container.append(card);
+  }
+
+  container.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+/* ---------------- السجل ---------------- */
+
+async function loadHistory() {
+  const list = $("#history-list");
+  if (!state.apiKey) {
+    list.innerHTML = "";
+    list.append(el("p", { class: "muted", text: "أدخل مفتاح الخدمة أولاً." }));
+    return;
+  }
+  list.innerHTML = "";
+  list.append(el("p", { class: "muted", text: "جارٍ التحميل..." }));
+  try {
+    const jobs = await api("/jobs?limit=20");
+    list.innerHTML = "";
+    if (!jobs.length) {
+      list.append(el("p", { class: "muted", text: "لا توجد مهام بعد." }));
+      return;
+    }
+    for (const job of jobs) {
+      list.append(el("div", { class: "history-item", onclick: () => openHistoryJob(job.id) }, [
+        el("div", {}, [
+          el("div", { text: job.external_id || job.id }),
+          el("div", { class: "meta", text: new Date(job.created_at * 1000).toLocaleString("ar") }),
+        ]),
+        statusBadge(job.status),
+      ]));
+    }
+  } catch (error) {
+    list.innerHTML = "";
+    list.append(el("div", { class: "error", text: error.message }));
+  }
+}
+
+async function openHistoryJob(id) {
+  const panel = $("#history-result");
+  panel.innerHTML = "";
+  panel.classList.remove("hidden");
+  try {
+    const job = await api(`/grade/${id}`);
+    if (job.status === "done") {
+      renderResult(job.result, panel);
+    } else if (job.status === "failed") {
+      panel.append(el("div", { class: "error", text: job.error || "فشلت المهمة" }));
+    } else {
+      panel.append(el("p", { class: "muted", text: STATUS_LABELS[job.status] || job.status }));
+    }
+  } catch (error) {
+    panel.append(el("div", { class: "error", text: error.message }));
+  }
+}
+
+/* ---------------- بدء التشغيل ---------------- */
+
+document.addEventListener("DOMContentLoaded", () => {
+  initKeyPanel();
+  initTabs();
+  addSubmission();
+  addRubricRow("يذكر الملفات الثلاثة والربط النجمي", 3);
+  addRubricRow("يذكر الزوايا المتساوية 120 درجة", 2);
+  addRubricRow("يذكر السلك المتعادل (الخط الصفري)", 2);
+  addRubricRow("يذكر نقل التيار بثلاثة خطوط", 2);
+  addRubricRow("وضوح الإجابة ودقتها", 1);
+  $("#add-submission").addEventListener("click", addSubmission);
+  $("#add-criterion").addEventListener("click", () => addRubricRow());
+  $("#grade-form").addEventListener("submit", submitGrade);
+  $("#refresh-history").addEventListener("click", loadHistory);
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  }
+});

@@ -2,6 +2,7 @@ import hashlib
 import hmac
 import io
 import json
+import os
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -10,6 +11,7 @@ from urllib.parse import urlparse
 import httpx
 from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from PIL import Image
 from pydantic import ValidationError
 
@@ -175,3 +177,15 @@ def status(job_id: str):
     if not job:
         raise HTTPException(404, "job not found")
     return {k: job[k] for k in ("id", "external_id", "status", "result", "error")}
+
+
+@app.get("/jobs", dependencies=[Depends(require_key)])
+def list_jobs(limit: int = 20):
+    """آخر المهام لعرضها في سجل الواجهة."""
+    return jobs.list_recent(max(1, min(limit, 100)))
+
+
+# ---- واجهة الويب (PWA) - تُقدَّم من نفس الخدمة، وتُسجَّل بعد كل مسارات الـ API ----
+UI_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui")
+if os.path.isdir(UI_DIR):
+    app.mount("/", StaticFiles(directory=UI_DIR, html=True), name="ui")

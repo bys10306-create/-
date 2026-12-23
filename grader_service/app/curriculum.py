@@ -16,7 +16,7 @@ _TOKEN = re.compile(r"[0-9a-zA-Z\u0600-\u06FF]+")
 CHUNK_SIZE = 900
 CHUNK_OVERLAP = 150
 
-_cache = {"signature": None, "chunks": []}
+_cache = {"signature": None, "chunks": [], "docs": None, "doc_freq": None}
 
 
 def normalize(text: str) -> str:
@@ -73,8 +73,23 @@ def load(directory: str | None = None) -> list:
                 continue
             chunks.extend(_chunks_from_text(text, os.path.relpath(path, directory)))
         _cache["chunks"] = chunks
+        _cache["docs"] = None
+        _cache["doc_freq"] = None
         _cache["signature"] = signature
     return _cache["chunks"]
+
+
+def _index(chunks: list):
+    """Tokenized chunks + document frequencies, computed once per file set."""
+    if _cache["docs"] is None or len(_cache["docs"]) != len(chunks):
+        docs = [tokenize(chunk["text"]) for chunk in chunks]
+        doc_freq: dict = {}
+        for tokens in docs:
+            for term in set(tokens):
+                doc_freq[term] = doc_freq.get(term, 0) + 1
+        _cache["docs"] = docs
+        _cache["doc_freq"] = doc_freq
+    return _cache["docs"], _cache["doc_freq"]
 
 
 def retrieve(query: str, k: int = 3, directory: str | None = None) -> list:
@@ -83,7 +98,7 @@ def retrieve(query: str, k: int = 3, directory: str | None = None) -> list:
     query_terms = set(tokenize(query))
     if not chunks or not query_terms:
         return []
-    docs = [tokenize(chunk["text"]) for chunk in chunks]
+    docs, doc_freq = _index(chunks)
     total = len(docs)
     avg_len = sum(len(doc) for doc in docs) / total or 1.0
     scored = []
@@ -98,7 +113,7 @@ def retrieve(query: str, k: int = 3, directory: str | None = None) -> list:
             freq = freqs.get(term)
             if not freq:
                 continue
-            df = sum(1 for doc in docs if term in doc)
+            df = doc_freq.get(term, 0)
             idf = log(1 + (total - df + 0.5) / (df + 0.5))
             denom = freq + 1.2 * (1 - 0.75 + 0.75 * len(tokens) / avg_len)
             score += idf * freq * 2.2 / denom

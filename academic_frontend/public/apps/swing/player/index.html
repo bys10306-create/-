@@ -1,0 +1,511 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>The Swing — الحلقة الأولى</title>
+<style>
+  :root {
+    --bg: #120e0a;
+    --panel: #1d1712;
+    --gold: #d9a441;
+    --cream: #f3e8d2;
+    --muted: #9a8a70;
+    --green: #3f5a3a;
+    --terra: #a1502f;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: radial-gradient(1200px 700px at 50% -10%, #2a2015 0%, var(--bg) 60%);
+    color: var(--cream);
+    font-family: "Segoe UI", Tahoma, "Noto Naskh Arabic", Arial, sans-serif;
+    display: flex; flex-direction: column; align-items: center;
+    min-height: 100vh; padding: 18px;
+  }
+  header { width: 100%; max-width: 1100px; display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
+  header h1 { font-size: 18px; margin: 0; font-weight: 600; letter-spacing: .3px; }
+  header .ep { color: var(--muted); font-size: 13px; }
+
+  #stage-wrap { width: 100%; max-width: 1100px; }
+  #stage {
+    position: relative; width: 100%; aspect-ratio: 16 / 9;
+    background: #0b0906; border-radius: 14px; overflow: hidden;
+    box-shadow: 0 24px 60px rgba(0,0,0,.55), 0 0 0 1px rgba(217,164,65,.15);
+  }
+  .scene { position: absolute; inset: 0; opacity: 0; transition: opacity .8s ease; overflow: hidden; }
+  .scene.active { opacity: 1; }
+  .scene img { width: 100%; height: 100%; object-fit: cover; display: none; transform-origin: center; will-change: transform; }
+  .ph {
+    position: absolute; inset: 0; display: flex; flex-direction: column; gap: 8px;
+    align-items: center; justify-content: center; text-align: center; padding: 24px;
+    background:
+      radial-gradient(600px 300px at 50% 0%, rgba(217,164,65,.10), transparent 60%),
+      linear-gradient(160deg, #201812 0%, #17110c 55%, #0f0b08 100%);
+  }
+  .ph-num { font-size: 46px; color: rgba(217,164,65,.55); font-weight: 700; }
+  .ph-label { font-size: 18px; }
+  .ph-file { font-size: 12px; color: var(--muted); direction: ltr; }
+
+  /* Ken Burns */
+  @keyframes kb-zoom-in  { from { transform: scale(1); } to { transform: scale(1.12); } }
+  @keyframes kb-zoom-out { from { transform: scale(1.12); } to { transform: scale(1); } }
+  @keyframes kb-pan-left { from { transform: scale(1.08) translateX(2%); } to { transform: scale(1.08) translateX(-2%); } }
+  @keyframes kb-pan-right{ from { transform: scale(1.08) translateX(-2%); } to { transform: scale(1.08) translateX(2%); } }
+
+  .title-overlay {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 10px; text-align: center;
+    background: linear-gradient(180deg, rgba(10,8,5,.25), rgba(10,8,5,.55));
+  }
+  .title-overlay .main { font-family: Georgia, "Times New Roman", serif; font-size: clamp(28px, 5vw, 54px); letter-spacing: 2px; }
+  .title-overlay .ar { font-size: clamp(16px, 2.4vw, 24px); color: var(--gold); }
+  .title-overlay .credit { font-size: clamp(11px, 1.4vw, 14px); color: var(--cream); opacity: .8; margin-top: 6px; }
+
+  #vignette { position: absolute; inset: 0; pointer-events: none; box-shadow: inset 0 0 140px rgba(0,0,0,.65); border-radius: 14px; }
+
+  #subs {
+    position: absolute; left: 0; right: 0; bottom: 16px; display: flex; flex-direction: column;
+    align-items: center; gap: 4px; pointer-events: none; padding: 0 24px; text-align: center;
+  }
+  #subs .en { background: rgba(0,0,0,.62); padding: 4px 12px; border-radius: 6px; font-size: clamp(13px, 1.7vw, 18px); font-weight: 600; direction: ltr; font-family: Georgia, serif; }
+  #subs .ar { background: rgba(0,0,0,.45); padding: 2px 10px; border-radius: 6px; font-size: clamp(11px, 1.5vw, 15px); color: #efe2c8; }
+  #subs .hidden { display: none; }
+
+  #author-card {
+    position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 8px; background: rgba(8,6,4,.72); backdrop-filter: blur(2px); transition: opacity .6s; text-align: center;
+  }
+  #author-card.hidden { opacity: 0; pointer-events: none; }
+  #author-card .name { font-family: Georgia, serif; font-size: clamp(22px, 3.6vw, 40px); letter-spacing: 1px; }
+  #author-card .desc { color: var(--gold); font-size: clamp(12px, 1.6vw, 16px); }
+
+  #question {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: rgba(8,6,4,.55); backdrop-filter: blur(3px); padding: 20px; transition: opacity .35s;
+  }
+  #question.hidden { opacity: 0; pointer-events: none; }
+  .q-card {
+    width: min(680px, 92%); background: rgba(24,18,12,.95); border: 1px solid rgba(217,164,65,.35);
+    border-radius: 14px; padding: 22px; box-shadow: 0 18px 44px rgba(0,0,0,.5);
+  }
+  .q-tag { color: var(--gold); font-size: 12px; letter-spacing: 1.5px; margin-bottom: 8px; }
+  .q-text { font-size: clamp(16px, 2.2vw, 22px); font-weight: 600; margin-bottom: 14px; direction: ltr; text-align: left; font-family: Georgia, serif; }
+  .q-options { display: flex; flex-direction: column; gap: 8px; }
+  .q-options button {
+    all: unset; cursor: pointer; padding: 10px 14px; border-radius: 9px; border: 1px solid rgba(243,232,210,.2);
+    background: rgba(243,232,210,.05); font-size: 15px; direction: ltr; text-align: left; transition: background .2s, border-color .2s;
+  }
+  .q-options button:hover { background: rgba(217,164,65,.12); border-color: rgba(217,164,65,.45); }
+  .q-options button.correct { background: rgba(63,90,58,.55); border-color: #7fae72; }
+  .q-options button.wrong { background: rgba(161,80,47,.45); border-color: #c97a55; }
+  .q-options button:disabled { cursor: default; }
+  .q-explain { margin-top: 12px; font-size: 13.5px; color: #e7d9bd; line-height: 1.7; }
+  .q-explain.hidden { display: none; }
+  .q-continue {
+    margin-top: 14px; background: var(--gold); color: #1b1408; border: none; border-radius: 8px;
+    padding: 8px 22px; font-size: 14px; font-weight: 700; cursor: pointer;
+  }
+  .q-continue.hidden { display: none; }
+
+  #controls {
+    width: 100%; max-width: 1100px; margin-top: 12px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    background: var(--panel); border: 1px solid rgba(217,164,65,.15); border-radius: 12px; padding: 10px 14px;
+  }
+  #controls button {
+    background: rgba(217,164,65,.12); color: var(--cream); border: 1px solid rgba(217,164,65,.35);
+    border-radius: 8px; padding: 7px 16px; font-size: 14px; cursor: pointer; font-family: inherit;
+  }
+  #controls button:hover { background: rgba(217,164,65,.25); }
+  #progress { flex: 1 1 260px; accent-color: var(--gold); }
+  .time { font-size: 13px; color: var(--muted); direction: ltr; min-width: 92px; text-align: center; }
+  label.toggle { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); cursor: pointer; }
+  label.toggle input { accent-color: var(--gold); }
+  #note { width: 100%; max-width: 1100px; color: var(--muted); font-size: 12px; margin-top: 8px; line-height: 1.7; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>The Swing <span style="color:var(--gold)">·</span> الأرجوحة</h1>
+  <span class="ep">الحلقة الأولى · الحلقة الأدبية · 3:42</span>
+</header>
+
+<div id="stage-wrap">
+  <div id="stage">
+    <div id="scenes"></div>
+    <div id="vignette"></div>
+    <div id="author-card" class="hidden">
+      <div class="name">Mohammed Khudhair</div>
+      <div class="desc">كاتب عراقي وُلد في البصرة · Iraqi writer, born in Basra</div>
+    </div>
+    <div id="subs">
+      <div class="en hidden"></div>
+      <div class="ar hidden"></div>
+    </div>
+    <div id="question" class="hidden">
+      <div class="q-card">
+        <div class="q-tag" id="q-tag"></div>
+        <div class="q-text" id="q-text"></div>
+        <div class="q-options" id="q-options"></div>
+        <div class="q-explain hidden" id="q-explain"></div>
+        <button class="q-continue hidden" id="q-continue">متابعة</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="controls">
+  <button id="btn-play">▶ تشغيل</button>
+  <button id="btn-restart">↺ إعادة</button>
+  <input id="progress" type="range" min="0" max="222" step="0.1" value="0" />
+  <span class="time" id="time">00:00 / 03:42</span>
+  <label class="toggle"><input type="checkbox" id="opt-ar" checked /> الترجمة العربية</label>
+  <label class="toggle"><input type="checkbox" id="opt-record" /> وضع التسجيل (تخطي الأسئلة آلياً)</label>
+</div>
+
+<div id="note">
+  الصور تُقرأ تلقائياً من مجلد <span style="direction:ltr;display:inline-block">swing-episode/</span> بأسماء
+  <span style="direction:ltr;display:inline-block">0-title</span> … <span style="direction:ltr;display:inline-block">5-evening</span>
+  (png/jpg/webp). إن لم تكن موجودة يظهر إطار بديل بالوصف. لتسجيل الفيديو النهائي: افتح الصفحة ثم سجّل الشاشة بـ OBS بدقة 1920×1080.
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  var TOTAL = 222;
+
+  var SCENES = [
+    { id: "0-title",     from: 0,   to: 15,  kb: "kb-zoom-in",   label: "بطاقة الافتتاح" },
+    { id: "1-courtyard", from: 15,  to: 45,  kb: "kb-pan-right", label: "الفناء" },
+    { id: "2-tea",       from: 45,  to: 90,  kb: "kb-zoom-out",  label: "الشاي والتردد" },
+    { id: "3-push",      from: 90,  to: 135, kb: "kb-zoom-in",   label: "الأرجوحة" },
+    { id: "4-question",  from: 135, to: 180, kb: "kb-pan-left",  label: "السؤال الأصعب" },
+    { id: "5-evening",   from: 180, to: 222, kb: "kb-zoom-out",  label: "المساء" }
+  ];
+
+  var SUBS = [
+    [18, 24,  "Basra, after 1967. The afternoon was quiet.", "البصرة، بعد 1967. كان العصر هادئاً."],
+    [30, 35,  "Only the old swing made a sound.", "لم يكن يصدر صوتاً إلا الأرجوحة القديمة."],
+    [48, 52,  "UMM ALI: Sattar, welcome. How is Ali?", "أم علي: ستار، أهلاً. كيف حال علي؟"],
+    [56, 60,  "SATTAR: He was a brave man.", "ستار: كان رجلاً شجاعاً."],
+    [65, 67,  "UMM ALI: Was?", "أم علي: كان؟"],
+    [72, 76,  "He could not find the words.", "لم يجد الكلمات."],
+    [95, 98,  "HALIMA: Uncle Sattar, push me higher!", "حليمة: عمي ستار، دفعني أعلى!"],
+    [102, 105, "SATTAR: Hold tight, little one.", "ستار: تمسكي جيداً، صغيرتي."],
+    [115, 120, "For a moment, he saw Ali in her laugh.", "لوهلة، رأى علياً في ضحكتها."],
+    [138, 142, "HALIMA: When is my father coming home?", "حليمة: متى يعود أبي إلى البيت؟"],
+    [150, 155, "SATTAR: Your father loved you more than anything.", "ستار: أبوكِ أحبكِ أكثر من أي شيء."],
+    [162, 165, "UMM ALI: He is not coming back, is he?", "أم علي: لن يعود، أليس كذلك؟"],
+    [170, 175, "The swing kept moving, as if nothing had changed.", "بقيت الأرجوحة تتحرك، كأن شيئاً لم يتغير."],
+    [188, 193, "That evening, the swing was empty.", "في ذلك المساء كانت الأرجوحة فارغة."],
+    [196, 202, "But it still moved in the wind. Some memories never stop swinging.", "لكنها بقيت تتمايل مع الريح. بعض الذكريات لا تتوقف عن التأرجح."]
+  ];
+
+  var QUESTIONS = [
+    {
+      at: 80,
+      tag: "QUESTION 1 · سؤال 1",
+      text: "Why did Sattar visit Ali's family?",
+      options: ["To borrow a bicycle", "To tell them gently that Ali had been killed in battle", "To invite them to a wedding"],
+      correct: 1,
+      explain: "Sattar brings sad news and tries to say it gently, especially in front of Halima. — جاء ستار ليخبر العائلة بلطف باستشهاد علي، خاصة أمام حليمة."
+    },
+    {
+      at: 178,
+      tag: "QUESTION 2 · سؤال 2",
+      text: "What does the moving swing symbolize in the story?",
+      options: ["A broken toy", "Childhood, innocence and the memory of Ali", "The war itself"],
+      correct: 1,
+      explain: "The swing keeps moving while life has stopped for the family: memory continues. — تستمر الأرجوحة في الحركة بينما توقف الزمن للعائلة: الذكرى باقية."
+    },
+    {
+      at: 215,
+      tag: "FINAL QUESTION · سؤال ختامي",
+      text: 'Who wrote "The Swing"?',
+      options: ["Katherine Mansfield", "Mohammed Khudhair", "Charles Dickens"],
+      correct: 1,
+      explain: "Mohammed Khudhair, Iraqi writer from Basra. — محمد خضير، كاتب عراقي من البصرة."
+    }
+  ];
+
+  var EXTS = ["png", "jpg", "webp"];
+
+  // voice-over clips: [start second, file base name]
+  var VOICE = [
+    [18, '00-narrator'], [30, '01-narrator'], [48, '02-umm-ali'], [56, '03-sattar'],
+    [65, '04-umm-ali'], [72, '05-narrator'], [80, '06-narrator'], [95, '07-halima'],
+    [102, '08-sattar'], [115, '09-narrator'], [138, '10-halima'], [150, '11-sattar'],
+    [162, '12-umm-ali'], [170, '13-narrator'], [178, '14-narrator'], [188, '15-narrator'],
+    [196, '16-narrator'], [215, '17-narrator']
+  ];
+
+  var $ = function (id) { return document.getElementById(id); };
+  var scenesEl = $("scenes");
+  var subsEn = document.querySelector("#subs .en");
+  var subsAr = document.querySelector("#subs .ar");
+  var questionEl = $("question");
+  var authorEl = $("author-card");
+  var progressEl = $("progress");
+  var timeEl = $("time");
+  var btnPlay = $("btn-play");
+  var optAr = $("opt-ar");
+  var optRecord = $("opt-record");
+
+  var T = 0;
+  var playing = false;
+  var last = performance.now();
+  var activeScene = -1;
+  var questionOpen = false;
+  var currentQuestion = null;
+  var recordTimer = null;
+
+  // ---------- build scene layers ----------
+  SCENES.forEach(function (s, i) {
+    var layer = document.createElement("div");
+    layer.className = "scene";
+    layer.dataset.i = i;
+
+    var ph = document.createElement("div");
+    ph.className = "ph";
+    ph.innerHTML =
+      '<span class="ph-num">' + i + '</span>' +
+      '<span class="ph-label">' + s.label + '</span>' +
+      '<span class="ph-file">swing-episode/' + s.id + '.png</span>';
+
+    var img = document.createElement("img");
+    img.alt = s.label;
+    (function tryLoad(idx) {
+      if (idx >= EXTS.length) return; // placeholder stays
+      img.onerror = function () { tryLoad(idx + 1); };
+      img.onload = function () { img.style.display = "block"; ph.style.display = "none"; };
+      img.src = "../" + s.id + "." + EXTS[idx];
+    })(0);
+
+    layer.appendChild(ph);
+    layer.appendChild(img);
+
+    if (i === 0) {
+      var t = document.createElement("div");
+      t.className = "title-overlay";
+      t.innerHTML =
+        '<div class="main">THE SWING</div>' +
+        '<div class="ar">الأرجوحة</div>' +
+        '<div class="credit">based on a short story by Mohammed Khudhair</div>';
+      layer.appendChild(t);
+    }
+    scenesEl.appendChild(layer);
+  });
+
+  function setScene(i, offset) {
+    if (i === activeScene) return;
+    var layers = scenesEl.children;
+    for (var k = 0; k < layers.length; k++) layers[k].classList.remove("active");
+    activeScene = i;
+    var layer = layers[i];
+    if (!layer) return;
+    layer.classList.add("active");
+    var img = layer.querySelector("img");
+    var s = SCENES[i];
+    var dur = s.to - s.from;
+    img.style.animation = "none";
+    void img.offsetWidth; // reflow
+    img.style.animation = s.kb + " " + dur + "s linear forwards";
+    img.style.animationDelay = "-" + offset + "s";
+    img.style.animationPlayState = playing ? "running" : "paused";
+  }
+
+  function syncScenes(force) {
+    var i = 0;
+    for (var k = 0; k < SCENES.length; k++) {
+      if (T >= SCENES[k].from) i = k;
+    }
+    if (i !== activeScene) setScene(i, T - SCENES[i].from);
+    if (force) {
+      var layers = scenesEl.children;
+      for (var j = 0; j < layers.length; j++) {
+        var im = layers[j].querySelector("img");
+        if (im) im.style.animationPlayState = playing ? "running" : "paused";
+      }
+    }
+  }
+
+  // ---------- subtitles ----------
+  function fmt(t) {
+    var m = Math.floor(t / 60), s = Math.floor(t % 60);
+    return (m < 10 ? "0" : "") + m + ":" + (s < 10 ? "0" : "") + s;
+  }
+
+  function renderSubs() {
+    var cue = null;
+    for (var i = 0; i < SUBS.length; i++) {
+      if (T >= SUBS[i][0] && T < SUBS[i][1]) { cue = SUBS[i]; break; }
+    }
+    if (cue && !questionOpen) {
+      subsEn.textContent = cue[2]; subsEn.classList.remove("hidden");
+      subsAr.textContent = cue[3]; subsAr.classList.toggle("hidden", !optAr.checked);
+    } else {
+      subsEn.classList.add("hidden");
+      subsAr.classList.add("hidden");
+    }
+  }
+
+  // ---------- questions ----------
+  function openQuestion(q) {
+    currentQuestion = q;
+    questionOpen = true;
+    $("q-tag").textContent = q.tag;
+    $("q-text").textContent = q.text;
+    $("q-explain").classList.add("hidden");
+    $("q-explain").textContent = q.explain;
+    $("q-continue").classList.add("hidden");
+    var box = $("q-options");
+    box.innerHTML = "";
+    q.options.forEach(function (opt, idx) {
+      var b = document.createElement("button");
+      b.textContent = opt;
+      b.onclick = function () { answer(idx); };
+      box.appendChild(b);
+    });
+    questionEl.classList.remove("hidden");
+    if (optRecord.checked) {
+      recordTimer = setTimeout(function () {
+        answer(q.correct, true);
+      }, 5000);
+    }
+  }
+
+  function answer(idx, auto) {
+    if (!currentQuestion) return;
+    if (recordTimer) { clearTimeout(recordTimer); recordTimer = null; }
+    var q = currentQuestion;
+    var btns = $("q-options").children;
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].disabled = true;
+      if (i === q.correct) btns[i].classList.add("correct");
+      else if (i === idx) btns[i].classList.add("wrong");
+    }
+    $("q-explain").classList.remove("hidden");
+    if (optRecord.checked || auto) {
+      setTimeout(closeQuestion, 3000);
+    } else {
+      $("q-continue").classList.remove("hidden");
+    }
+  }
+
+  function closeQuestion() {
+    if (recordTimer) { clearTimeout(recordTimer); recordTimer = null; }
+    if (currentQuestion) currentQuestion.done = true;
+    currentQuestion = null;
+    questionOpen = false;
+    questionEl.classList.add("hidden");
+  }
+
+  $("q-continue").onclick = function () { closeQuestion(); };
+
+  function maybeTriggerQuestion() {
+    if (questionOpen) return;
+    for (var i = 0; i < QUESTIONS.length; i++) {
+      var q = QUESTIONS[i];
+      if (!q.done && T >= q.at) { openQuestion(q); break; }
+    }
+  }
+
+  // ---------- author card ----------
+  function renderAuthor() {
+    var show = T >= 205 && T < 214;
+    authorEl.classList.toggle("hidden", !show);
+  }
+
+  // ---------- voice-over ----------
+  var voiceEl = null;
+  var playedVoice = {};
+
+  function pauseVoice() {
+    if (voiceEl) voiceEl.pause();
+  }
+
+  function resumeVoice() {
+    if (voiceEl && voiceEl.paused && !voiceEl.ended) voiceEl.play().catch(function () {});
+  }
+
+  function resetVoice() {
+    if (voiceEl) { voiceEl.pause(); voiceEl = null; }
+    playedVoice = {};
+  }
+
+  function syncVoice(from, to) {
+    var isSeek = to - from > 0.5;
+    for (var i = 0; i < VOICE.length; i++) {
+      var v = VOICE[i];
+      if (!playedVoice[i] && from < v[0] && to >= v[0]) {
+        playedVoice[i] = true;
+        if (isSeek) continue;
+        if (voiceEl) voiceEl.pause();
+        voiceEl = new Audio('../audio/voice/' + v[1] + '.wav');
+        voiceEl.play().catch(function () {});
+      }
+    }
+  }
+
+  // ---------- main loop ----------
+  function tick(now) {
+    var dt = Math.min(0.1, (now - last) / 1000);
+    last = now;
+    if (playing && !questionOpen) {
+      var prevT = T;
+      T = Math.min(TOTAL, T + dt);
+      syncVoice(prevT, T);
+      maybeTriggerQuestion();
+      if (T >= TOTAL) { playing = false; updatePlayBtn(); syncScenes(true); }
+    }
+    syncScenes(false);
+    renderSubs();
+    renderAuthor();
+    progressEl.value = T;
+    timeEl.textContent = fmt(T) + " / " + fmt(TOTAL);
+    requestAnimationFrame(tick);
+  }
+
+  function updatePlayBtn() {
+    btnPlay.textContent = playing ? "❚❚ إيقاف" : "▶ تشغيل";
+  }
+
+  btnPlay.onclick = function () {
+    if (T >= TOTAL) { T = 0; activeScene = -1; resetVoice(); }
+    playing = !playing;
+    if (playing) resumeVoice(); else pauseVoice();
+    updatePlayBtn();
+    syncScenes(true);
+  };
+
+  $("btn-restart").onclick = function () {
+    T = 0; activeScene = -1; playing = true;
+    closeQuestion();
+    resetVoice();
+    QUESTIONS.forEach(function (q) { q.done = false; });
+    updatePlayBtn();
+    syncScenes(true);
+  };
+
+  progressEl.oninput = function () {
+    T = parseFloat(progressEl.value);
+    closeQuestion();
+    resetVoice();
+    QUESTIONS.forEach(function (q) { if (q.at < T - 0.5) q.done = true; });
+    activeScene = -1;
+    syncScenes(true);
+  };
+
+  optAr.onchange = renderSubs;
+
+  document.addEventListener("keydown", function (e) {
+    if (e.code === "Space") { e.preventDefault(); btnPlay.onclick(); }
+  });
+
+  requestAnimationFrame(function (now) { last = now; requestAnimationFrame(tick); });
+})();
+</script>
+</body>
+</html>

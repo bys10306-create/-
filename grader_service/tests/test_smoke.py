@@ -147,3 +147,10 @@ def test_rate_limit_blocks_after_quota(client, monkeypatch):
 
     # فحص الصحة لا يُحجب حتى بعد تجاوز الحد.
     assert client.get("/health").status_code == 200
+
+
+def test_jobs_listing_requires_key(client):
+    assert client.get("/jobs").status_code == 401
+    response = client.get("/jobs", headers={"X-API-Key": "k"})
+    assert response.status_code == 200
+    assert isinstance(response.json(), list)

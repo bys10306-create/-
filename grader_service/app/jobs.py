@@ -59,3 +59,14 @@ def get(jid: str):
     d = dict(r)
     d["result"] = json.loads(d["result"]) if d["result"] else None
     return d
+
+
+def list_recent(limit: int = 20) -> list:
+    """آخر المهام (للسجل في الواجهة)."""
+    with _lock, _conn() as c:
+        rows = c.execute(
+            "SELECT id, external_id, status, error, created_at, updated_at "
+            "FROM jobs ORDER BY created_at DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+    return [dict(row) for row in rows]

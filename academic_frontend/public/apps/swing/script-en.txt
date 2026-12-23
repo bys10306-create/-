@@ -1,0 +1,41 @@
+# THE SWING - Episode 1 - Voice-over script
+# One line per TTS clip. Generate each line separately, then place on the timeline.
+# Suggested free tool: Microsoft Edge TTS (edge-tts), voices: en-US-GuyNeural (narrator),
+# en-US-AndrewNeural (Sattar), en-US-AnaNeural (Halima), en-US-JennyNeural (Umm Ali).
+
+[SCENE 1 - title / courtyard]
+NARRATOR: Basra, after 1967. The afternoon was quiet.
+NARRATOR: Only the old swing made a sound.
+
+[SCENE 2 - tea]
+UMM ALI: Sattar, welcome. How is Ali?
+SATTAR: He was a brave man.
+UMM ALI: Was?
+NARRATOR: He could not find the words.
+
+[QUESTION 1 - overlay]
+NARRATOR: Why did Sattar visit Ali's family?
+
+[SCENE 3 - the swing]
+HALIMA: Uncle Sattar, push me higher!
+SATTAR: Hold tight, little one.
+NARRATOR: For a moment, he saw Ali in her laugh.
+
+[SCENE 4 - the hardest question]
+HALIMA: When is my father coming home?
+SATTAR: Your father loved you more than anything.
+UMM ALI: He is not coming back, is he?
+NARRATOR: The swing kept moving, as if nothing had changed.
+
+[QUESTION 2 - overlay]
+NARRATOR: What does the moving swing symbolize in the story?
+
+[SCENE 5 - evening]
+NARRATOR: That evening, the swing was empty. But it still moved in the wind.
+NARRATOR: Some memories never stop swinging.
+
+[AUTHOR CARD - on screen, no voice]
+Mohammed Khudhair - Iraqi writer, born in Basra
+
+[FINAL QUESTION - overlay]
+NARRATOR: Who wrote "The Swing"?

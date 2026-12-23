@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>المصحح الذكي</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#111d3a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="logo">✍️</span> المصحح الذكي</div>
+  <button id="key-btn" class="icon-btn" title="مفتاح الخدمة" aria-label="مفتاح الخدمة">🔑</button>
+</header>
+
+<main class="container">
+  <section id="key-panel" class="card hidden">
+    <h2>مفتاح الخدمة</h2>
+    <p class="muted">مفتاح API الخاص بالمصحح (X-API-Key). يُحفظ في هذا الجهاز فقط ولا يُرسل لأي مكان آخر.</p>
+    <input id="key-input" type="password" placeholder="أدخل المفتاح..." autocomplete="off">
+    <button id="key-save" class="btn primary">حفظ</button>
+    <p id="key-status" class="muted small"></p>
+  </section>
+
+  <nav class="tabs">
+    <button class="tab active" data-tab="new">تصحيح جديد</button>
+    <button class="tab" data-tab="history">السجل</button>
+  </nav>
+
+  <section id="tab-new" class="tab-panel">
+    <form id="grade-form" class="card">
+      <div class="rubric-head">
+        <span>الأوراق (كل ورقة قد تكون عدة صفحات)</span>
+        <button type="button" id="add-submission" class="btn ghost small">+ ورقة</button>
+      </div>
+      <div id="submissions"></div>
+
+      <label class="field">
+        <span>نص السؤال</span>
+        <textarea id="question" rows="2" required placeholder="مثال: مم يتألف مولد التيار المتناوب ذو الثلاث أطوار؟"></textarea>
+      </label>
+
+      <label class="field">
+        <span>الإجابة النموذجية (اختياري لكن يرفع الدقة)</span>
+        <textarea id="model-answer" rows="3" placeholder="النص الصحيح للإجابة..."></textarea>
+      </label>
+
+      <label class="field">
+        <span>المادة</span>
+        <select id="subject">
+          <option value="">عام</option>
+          <option value="arabic">اللغة العربية</option>
+          <option value="english">English</option>
+          <option value="math">الرياضيات</option>
+          <option value="physics">الفيزياء</option>
+          <option value="chemistry">الكيمياء</option>
+        </select>
+      </label>
+
+      <div class="rubric-head">
+        <span>معايير التصحيح</span>
+        <button type="button" id="add-criterion" class="btn ghost small">+ معيار</button>
+      </div>
+      <div id="rubric-rows"></div>
+
+      <button type="submit" class="btn primary wide" id="submit-btn">صحّح الآن</button>
+    </form>
+
+    <div id="batch-panel" class="card hidden">
+      <h2>نتاج الدفعة</h2>
+      <div id="batch-table"></div>
+    </div>
+
+    <div id="result-panel" class="hidden"></div>
+  </section>
+
+  <section id="tab-history" class="tab-panel hidden">
+    <div class="card">
+      <div class="row space">
+        <h2>المهام السابقة</h2>
+        <button id="refresh-history" class="btn ghost small">تحديث</button>
+      </div>
+      <div id="history-list" class="history"><p class="muted">اضغط تحديث لعرض السجل.</p></div>
+    </div>
+    <div id="history-result" class="hidden"></div>
+  </section>
+</main>
+
+<script src="/app.js"></script>
+</body>
+</html>

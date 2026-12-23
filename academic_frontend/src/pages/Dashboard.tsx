@@ -18,11 +18,13 @@ import {
   ChevronLeft,
   Clock,
   Cpu,
+  DoorOpen,
   FileText,
   Flame,
   FlaskConical,
   GraduationCap,
   Languages,
+  Microscope,
   PlayCircle,
   Radio,
   Sigma,
@@ -577,6 +579,50 @@ export function Dashboard() {
             </div>
             <ChevronLeft className="w-4 h-4 text-gold-dark" />
           </button>
+        </div>
+
+        {/* Interactive labs & games */}
+        <div className="flex items-center justify-between px-0.5 pt-1">
+          <h2 className="text-sm font-black text-royal-deep font-display flex items-center gap-1.5">
+            <FlaskConical className="w-4 h-4 text-gold-dark" />
+            المختبرات التفاعلية
+          </h2>
+          <Badge variant="gold" size="sm">تجريبي</Badge>
+        </div>
+
+        <div className="grid sm:grid-cols-2 gap-3">
+          {[
+            { title: 'مختبر الفيزياء التفاعلي', desc: '8 مختبرات حيّة: متسعات، حث، بصريات، حديث، نووي', href: '/apps/physics/index.html', Icon: Atom },
+            { title: 'مختبر الكيمياء التفاعلي', desc: 'تحليلية، عضوية، حرارية، توازن، كهروكيميائية', href: '/apps/chemistry/index.html', Icon: FlaskConical },
+            { title: 'مختبر الأحياء التفاعلي', desc: 'مخططات SVG ومحاكيات عمليات حيوية وتحديات', href: '/apps/biology/index.html', Icon: Microscope },
+            { title: 'مرصد التفاضل', desc: 'تطبيقات التفاضل: مماس، معدلات مرتبطة، أمثلية', href: '/apps/calculus/index.html', Icon: Sigma },
+            { title: 'أبواب المعرفة', desc: '518 سؤالاً للمراجعة السريعة عبر الأبواب', href: '/apps/doors/index.html', Icon: DoorOpen },
+            { title: 'لعبة الفانوس الدراسية', desc: 'مغامرة مسائل الرياضيات والفيزياء', href: '/apps/lantern/index.html', Icon: Flame },
+            { title: 'مانهوا الأدب الموحّدة', desc: 'حوّل النصوص الأدبية إلى لوحات مصورة دون خادم', href: '/apps/manhwa/index.html', Icon: BookOpen },
+            { title: 'المانهوا الإنجليزية — The Swing', desc: 'حلقة أدبية إنجليزية بأصوات وترجمة وأسئلة تفاعلية', href: '/apps/swing/player/index.html', Icon: Languages },
+          ].map(item => {
+            const Icon = item.Icon;
+            return (
+              <a
+                key={item.href}
+                href={item.href}
+                target="_blank"
+                rel="noreferrer"
+                className="text-right rounded-3xl bg-pure border border-royal-deep/10 shadow-card-clean p-4 flex items-center justify-between hover:border-gold transition"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="w-10 h-10 rounded-2xl bg-gold-champagne text-gold-dark flex items-center justify-center shrink-0">
+                    <Icon className="w-5 h-5" />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-xs font-black text-royal-deep">{item.title}</span>
+                    <span className="block text-[10px] text-muted mt-0.5 truncate">{item.desc}</span>
+                  </span>
+                </div>
+                <ChevronLeft className="w-4 h-4 text-gold-dark shrink-0" />
+              </a>
+            );
+          })}
         </div>
 
         {/* Teacher CTA */}

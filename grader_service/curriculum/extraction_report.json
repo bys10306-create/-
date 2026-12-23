@@ -1,0 +1,59 @@
+[
+  {
+    "file": "1.pdf",
+    "chars": 52236,
+    "status": "ok",
+    "output": "1.txt",
+    "first_line": "٧"
+  },
+  {
+    "file": "2.pdf",
+    "chars": 687,
+    "status": "scanned_or_empty"
+  },
+  {
+    "file": "3.pdf",
+    "chars": 92983,
+    "status": "ok",
+    "output": "3.txt",
+    "first_line": "نإاف يز�وتل� ىلع اهص�عب عم ةطوبرم )تاعص�تمل� نم n لاثم( تاعص�تمل� نم ددع يأ� ىلع ةجيتنل� هذه ميمعت نكميو"
+  },
+  {
+    "file": "4.pdf",
+    "chars": 184913,
+    "status": "ok",
+    "output": "4.txt",
+    "first_line": "قارعلا ةيروهمج"
+  },
+  {
+    "file": "5.pdf",
+    "chars": 262734,
+    "status": "ok",
+    "output": "5.txt",
+    "first_line": "قارعلا ةيروهمج"
+  },
+  {
+    "file": "6.pdf",
+    "chars": 424422,
+    "status": "ok",
+    "output": "6.txt",
+    "first_line": "قارعلا ةيروهمج"
+  },
+  {
+    "file": "7.pdf",
+    "chars": 74193,
+    "status": "ok",
+    "output": "7.txt",
+    "first_line": "قارعلا ةيروهمج"
+  },
+  {
+    "file": "8.pdf",
+    "chars": 783,
+    "status": "scanned_or_empty"
+  },
+  {
+    "file": "9.pdf",
+    "chars": 783,
+    "status": "scanned_or_empty"
+  }
+]
